@@ -1,6 +1,5 @@
 package dev.tilbrook.gradle.verifier.internal
 
-import org.gradle.api.GradleException
 import org.gradle.api.internal.artifacts.verification.signatures.BuildTreeDefinedKeys
 import org.gradle.api.internal.artifacts.verification.signatures.SignatureVerificationResultBuilder
 import org.gradle.api.internal.artifacts.verification.signatures.SignatureVerificationServiceFactory
@@ -56,11 +55,7 @@ internal class SignatureReader(services: ServiceRegistry, keyringDir: File, keyS
   /** Adds the keys seen in this build to the armored keyring at [file], keeping the ones already there. */
   @Synchronized
   fun exportKeyring(file: File) {
-    val keyring = try {
-      if (file.isFile) Keyring.parse(file.readText()) else Keyring()
-    } catch (e: IllegalArgumentException) {
-      throw GradleException("$file is damaged (${e.message}). Restore it, or delete it and generate again", e)
-    }
+    val keyring = Keyring.read(file)
     verifiedKeys.forEach { fingerprint ->
       val callback = proxy<PublicKeyResultBuilder> { method, args ->
         if (method == "keyRing") {

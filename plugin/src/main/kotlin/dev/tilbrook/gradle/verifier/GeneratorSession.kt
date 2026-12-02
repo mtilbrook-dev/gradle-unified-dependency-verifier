@@ -2,6 +2,7 @@ package dev.tilbrook.gradle.verifier
 
 import dev.tilbrook.gradle.verifier.internal.ArtifactRecorder
 import dev.tilbrook.gradle.verifier.internal.GradleVerification
+import dev.tilbrook.gradle.verifier.internal.Keyring
 import dev.tilbrook.gradle.verifier.model.InvalidModuleLockfileException
 import dev.tilbrook.gradle.verifier.model.LockedComponent
 import dev.tilbrook.gradle.verifier.model.LockedFile
@@ -146,8 +147,13 @@ internal class GeneratorSession(
           if (!buildFailed) session?.finish()
         }
       })
+      // Keys already in the keyring need no key server. Read first, so that a damaged keyring is reported as such
+      // rather than by Gradle.
+      Keyring.read(layout.keyring)
+      val keyringDir = layout.workDir.resolve("generate")
+      LockProjector(options, layout).projectKeyring(keyringDir)
       val recorder = verification.record(
-        layout.projectGradleDir,
+        keyringDir,
         options.keyServers.takeUnless { settings.startParameter.isOffline }.orEmpty(),
       )
       session = GeneratorSession(layout, recorder, options, modules)

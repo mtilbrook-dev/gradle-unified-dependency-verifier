@@ -1,6 +1,8 @@
 package dev.tilbrook.gradle.verifier.internal
 
+import org.gradle.api.GradleException
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.Base64
 import java.util.SortedMap
 import java.util.TreeMap
@@ -40,6 +42,13 @@ internal class Keyring private constructor(private val keys: SortedMap<String, K
     private const val END = "-----END PGP PUBLIC KEY BLOCK-----"
     private const val PUBLIC_KEY = 6
     private const val PUBLIC_SUBKEY = 14
+
+    /** Reads [file], or nothing if there is none. */
+    fun read(file: File): Keyring = try {
+      if (file.isFile) parse(file.readText()) else Keyring()
+    } catch (e: IllegalArgumentException) {
+      throw GradleException("$file is damaged (${e.message}). Restore it, or delete it and generate again", e)
+    }
 
     /** Reads what [render] wrote. Fails with an [IllegalArgumentException] if it is damaged. */
     fun parse(text: String): Keyring {

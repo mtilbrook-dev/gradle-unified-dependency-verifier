@@ -76,7 +76,8 @@ that generates it, on parallelism, or on which modules are generated together. A
 `direct`, also in classpaths that reach it by depending on the module, like those of Android tests.
 
 `gradle/module-lock.keys` holds only the primary keys and the subkeys that signed something. User ids and self-signatures
-are left out: they vary between key servers, and Gradle does not look at them, nor at expiry or revocation.
+are left out: they vary between key servers, and Gradle does not look at them, nor at expiry or revocation. Generating
+looks keys up there first, so a key server is only needed for new keys.
 
 ## Hosts
 

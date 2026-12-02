@@ -48,7 +48,15 @@ internal class LockProjector(private val options: VerifierOptions, private val l
         base = base,
       ),
     )
-    val keyring = layout.verificationDir.resolve("verification-keyring.keys")
+    projectKeyring(layout.verificationDir)
+  }
+
+  /**
+   * Gradle reads one keyring, by name, from [dir]. It gets the keys of the lockfiles and the project's own armored
+   * keyring, so that generating knows the same keys as verifying.
+   */
+  fun projectKeyring(dir: File) {
+    val keyring = dir.resolve("verification-keyring.keys")
     val rings = listOf(layout.keyring, layout.projectGradleDir.resolve("verification-keyring.keys")).filter(File::isFile)
     if (rings.isEmpty()) keyring.delete() else keyring.replaceWith(rings.joinToString("\n") { it.readText() })
   }

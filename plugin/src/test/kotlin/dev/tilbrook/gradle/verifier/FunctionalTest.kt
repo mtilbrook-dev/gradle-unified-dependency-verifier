@@ -247,6 +247,22 @@ class FunctionalTest(private val gradleVersion: String) {
   }
 
   @Test
+  fun `generating again needs no key server for keys already in the keyring`() {
+    repository.key = subkeyed
+    repository.module("g:lib:1.0")
+    repository.key = key
+    write("app/build.gradle.kts", javaModule("""implementation("g:lib:1.0")"""))
+    write("gradle/verification-keyring.keys", subkeyed.armoredPublicKey())
+    generate()
+    val before = root.resolve("app/module.lockfile").readText()
+    assertTrue("pgp=${subkeyed.fingerprint}" in before)
+    // Tests have no key server, so the keys can only come from the keyring the plugin wrote.
+    root.resolve("gradle/verification-keyring.keys").delete()
+    generate()
+    assertEquals(before, root.resolve("app/module.lockfile").readText())
+  }
+
+  @Test
   fun `the keyring is all that is needed to check signatures made by subkeys`() {
     repository.key = subkeyed
     repository.module("g:lib:1.0")
