@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Tests (${{ matrix.host }})
+    runs-on: ${{ matrix.os }}
+    # Hosts that have never been tested report their result without failing the run.
+    continue-on-error: ${{ matrix.untested }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: linux-x86_64, os: ubuntu-latest, untested: false }
+          - { host: linux-aarch64, os: ubuntu-24.04-arm, untested: false }
+          - { host: macos-aarch64, os: macos-latest, untested: false }
+          - { host: macos-x86_64, os: macos-15-intel, untested: true }
+          - { host: windows-x86_64, os: windows-latest, untested: true }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build and test the plugin
+        run: ./gradlew build --console=plain
+      - name: Keep test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ matrix.host }}
+          path: plugin/build/reports/tests/
+
+  # Builds the sample with the plugin from source. Linux aarch64 is left out because Google's aapt2 for Linux is
+  # x86_64 only, Windows because the sample's lockfiles do not include it.
+  sample:
+    name: Sample (${{ matrix.host }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.untested }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: linux-x86_64, os: ubuntu-latest, untested: false }
+          - { host: macos-aarch64, os: macos-latest, untested: false }
+          - { host: macos-x86_64, os: macos-15-intel, untested: true }
+    defaults:
+      run:
+        working-directory: sample
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build with the committed lockfiles enforced
+        run: ./gradlew build --console=plain
+      # Every key is already in the committed keyring, so no key server is needed. Without one, a missing key shows
+      # up as a difference instead of being fetched.
+      - name: Generate the lockfiles again
+        run: |
+          ./gradlew generateModuleLockfile build --console=plain -Pdev.tilbrook.dependencyVerifier.keyServers=
+          ./gradlew mergeModuleLockfiles --console=plain
+      - name: Check that generating changed nothing
+        run: |
+          git status --short
+          git diff --exit-code
+          test -z "$(git status --porcelain)"

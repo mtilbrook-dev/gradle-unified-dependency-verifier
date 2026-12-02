@@ -149,3 +149,7 @@ cache is supported. With isolated projects, only enforcement of Java modules has
 ```
 
 `sample/` is a build with one module of each type that uses the plugin from source.
+
+[CI](.github/workflows/ci.yml) runs the tests on Linux and macOS, x86_64 and aarch64, and on Windows. It also builds the
+sample with its lockfiles enforced, then generates them again without a key server and fails if anything changed.
+Windows and macOS x86_64 have never been tested, so their failures are reported without failing the run.
