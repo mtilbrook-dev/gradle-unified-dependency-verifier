@@ -4,8 +4,8 @@ A Gradle settings plugin that gives every module one `module.lockfile`. It holds
 checksums and PGP signing keys of everything the module resolves, and drives both of Gradle's built-in mechanisms:
 dependency locking and dependency verification.
 
-Requires Gradle 9.5 or newer and JDK 17. Tested with Gradle 9.5.1, 9.7.1, 9.8.2 and 9.9.2 on JDK 21, on macOS and
-Linux (both aarch64). Linux x86_64, Windows and other JDKs have not been tried.
+Requires Gradle 9.5 or newer and JDK 17. Tested with Gradle 9.5.1, 9.7.1, 9.8.2 and 9.9.2 on JDK 21, on macOS aarch64
+and on Linux aarch64 and x86_64 (the latter emulated with QEMU). macOS x86_64, Windows and other JDKs have not been tried.
 
 ## Use
 
