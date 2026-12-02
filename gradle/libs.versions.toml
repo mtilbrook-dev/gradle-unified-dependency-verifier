@@ -1,0 +1,11 @@
+[versions]
+bouncycastle = "1.82"
+junit = "4.13.2"
+gradle-plugin-publish = "1.2.1"
+
+[libraries]
+bouncycastle-pg = { module = "org.bouncycastle:bcpg-jdk18on", version.ref = "bouncycastle" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+gradle-plugin-publish = { id = "com.gradle.plugin-publish", version.ref = "gradle-plugin-publish" }
