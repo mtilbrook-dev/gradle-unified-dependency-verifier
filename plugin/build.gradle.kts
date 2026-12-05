@@ -8,7 +8,9 @@ plugins {
 }
 
 group = "dev.tilbrook"
-version = "0.1.0"
+// Set by the Release workflow from the last release and the merged PR title. Plain builds are snapshots, which the
+// Plugin Portal rejects.
+version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-SNAPSHOT")
 
 dependencies {
   testImplementation(libs.junit)
