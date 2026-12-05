@@ -1,7 +1,7 @@
 [versions]
 bouncycastle = "1.82"
 junit = "4.13.2"
-gradle-plugin-publish = "1.2.1"
+gradle-plugin-publish = "2.2.1"
 
 [libraries]
 bouncycastle-pg = { module = "org.bouncycastle:bcpg-jdk18on", version.ref = "bouncycastle" }
