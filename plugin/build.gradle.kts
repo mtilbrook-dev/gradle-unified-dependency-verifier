@@ -4,10 +4,13 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 plugins {
   `kotlin-dsl`
   alias(libs.plugins.gradle.plugin.publish)
+  signing
 }
 
 group = "dev.tilbrook"
-version = "0.1.0"
+// Set by the Release workflow from the last release and the merged PR title. Plain builds are snapshots, which the
+// Plugin Portal rejects.
+version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-SNAPSHOT")
 
 dependencies {
   testImplementation(libs.junit)
@@ -17,6 +20,8 @@ dependencies {
 
 @Suppress("UnstableApiUsage")
 gradlePlugin {
+  website = "https://github.com/mtilbrook-dev/gradle-unified-dependency-verifier"
+  vcsUrl = "https://github.com/mtilbrook-dev/gradle-unified-dependency-verifier.git"
   plugins {
     create("unifiedDependencyVerifier") {
       id = "dev.tilbrook.unified-dependency-verifier"
@@ -37,6 +42,46 @@ gradlePlugin {
     moduleType("kotlinJvmModuleLock", "kotlin-jvm", "KotlinJvmModulePlugin", "Kotlin/JVM modules")
     moduleType("kmpModuleLock", "kotlin-multiplatform", "KotlinMultiplatformModulePlugin", "Kotlin Multiplatform modules")
     moduleType("androidModuleLock", "android", "AndroidModulePlugin", "Android modules")
+  }
+}
+
+publishing {
+  publications.withType<MavenPublication>().configureEach {
+    pom {
+      url = "https://github.com/mtilbrook-dev/gradle-unified-dependency-verifier"
+      licenses {
+        license {
+          name = "MIT License"
+          url = "https://opensource.org/licenses/MIT"
+        }
+      }
+      developers {
+        developer {
+          id = "mtilbrook-dev"
+          name = "Mitchell Tilbrook"
+          url = "https://github.com/mtilbrook-dev"
+        }
+      }
+      scm {
+        url = "https://github.com/mtilbrook-dev/gradle-unified-dependency-verifier"
+        connection = "scm:git:https://github.com/mtilbrook-dev/gradle-unified-dependency-verifier.git"
+        developerConnection = "scm:git:ssh://git@github.com/mtilbrook-dev/gradle-unified-dependency-verifier.git"
+      }
+    }
+  }
+}
+
+// The Plugin Publish plugin signs everything it publishes once the signing plugin is applied. CI passes the key as the
+// signingKey, signingKeyId and signingPassword Gradle properties (ORG_GRADLE_PROJECT_* environment variables). Without a
+// key nothing is signed and publishing fails, so a release can never go out unsigned. Building and testing do not sign.
+signing {
+  val key = providers.gradleProperty("signingKey").orNull
+  if (!key.isNullOrBlank()) {
+    useInMemoryPgpKeys(
+      providers.gradleProperty("signingKeyId").orNull?.takeIf { it.isNotBlank() },
+      key,
+      providers.gradleProperty("signingPassword").orNull,
+    )
   }
 }
 
