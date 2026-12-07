@@ -8,8 +8,7 @@ plugins {
 }
 
 group = "dev.tilbrook"
-// Set by the Release workflow from the last release and the merged PR title. Plain builds are snapshots, which the
-// Plugin Portal rejects.
+// Set by the Release workflow. Plain builds are snapshots, which the Plugin Portal rejects, so they cannot be published.
 version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-SNAPSHOT")
 
 dependencies {

@@ -1,25 +1,32 @@
 # Releasing
 
-Every merge to `main` is released to the [Gradle Plugin Portal](https://plugins.gradle.org) by
-`.github/workflows/release.yml`, and artifacts are signed with the PGP key in the repository secrets. There is nothing
-to tag or bump by hand: `version` in `plugin/build.gradle.kts` only matters for local builds.
+## On every merge to `main`
 
-## Version
+The `publish-check` job at the end of `.github/workflows/ci.yml` runs once every other CI job has passed. It runs
+`publishPlugins --validate-only` for the next version, which checks the build, the PGP signing and the Plugin Portal
+credentials without uploading or tagging anything. Hosts marked `untested` (macOS x86_64, Windows) report without failing
+the run, so they do not block it.
 
-The new version comes from the last GitHub release and the title of the merged pull request:
+## Making a release
 
-| PR title starts with | Bump | Example |
-|---|---|---|
-| `major` | major | 1.4.2 to 2.0.0 |
-| `patch` | patch | 1.4.2 to 1.4.3 |
-| anything else | minor (the default) | 1.4.2 to 1.5.0 |
+Run the **Release** workflow by hand from the Actions tab on `main` and choose `minor` (the default), `major` or `patch`.
+It does not run the tests, since the merge it releases has already passed CI. It publishes the next version to the
+[Gradle Plugin Portal](https://plugins.gradle.org), signed with the PGP key in the repository secrets, then creates the
+`vX.Y.Z` GitHub release. Wait for the CI run on the latest merge to finish, and check its **Publish dry run** job passed,
+before starting a release.
 
-The match ignores case. With no release yet, the first one is 0.1.0. A push to `main` that did not come from a pull
-request is not released. After publishing, the workflow creates the `vX.Y.Z` GitHub release that the next run reads, so
-do not delete releases or create them by hand. If a publish fails, no release is created and the next merge works out the
-same version again.
+The next version is the last GitHub release with the chosen part increased. With no release yet, the first one is 0.1.0.
 
-The Portal does not allow replacing a published version. Keep the README's `Use` version in step with the latest release.
+| Bump | Example, from 1.4.2 |
+|---|---|
+| `major` | 2.0.0 |
+| `minor` | 1.5.0 |
+| `patch` | 1.4.3 |
+
+The next run reads the latest GitHub release, so do not delete releases or create them by hand. If a publish fails, no
+release is created and the next run works out the same version again. The Portal does not allow replacing a published
+version. `version` in `plugin/build.gradle.kts` only matters for local builds, and the Portal rejects snapshots. Keep the
+README's `Use` version in step with the latest release.
 
 ## Secrets
 
@@ -29,8 +36,3 @@ The Portal does not allow replacing a published version. Keep the README's `Use`
 | `ORG_GRADLE_PROJECT_signingKey` | ASCII-armored private PGP key |
 | `ORG_GRADLE_PROJECT_signingKeyId` | Key ID (the last 8 hex characters of the signing subkey) |
 | `ORG_GRADLE_PROJECT_signingPassword` | Passphrase of the key |
-
-## Checking without publishing
-
-Run the **Release** workflow by hand from the Actions tab. It builds and runs `publishPlugins --validate-only` for the
-next version, and uploads and tags nothing.
