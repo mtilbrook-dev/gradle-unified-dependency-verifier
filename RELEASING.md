@@ -1,8 +1,10 @@
 # Releasing
 
-Every merge to `main` is released to the [Gradle Plugin Portal](https://plugins.gradle.org) by
-`.github/workflows/release.yml`, and artifacts are signed with the PGP key in the repository secrets. There is nothing
-to tag or bump by hand: `version` in `plugin/build.gradle.kts` only matters for local builds.
+Every merge to `main` is released to the [Gradle Plugin Portal](https://plugins.gradle.org) by the `release` job at the
+end of `.github/workflows/ci.yml`. The job needs every other CI job, so nothing is released unless the tests and the
+sample pass. Hosts marked `untested` (macOS x86_64, Windows) report without failing the run, so they do not block a
+release. Artifacts are signed with the PGP key in the repository secrets. There is nothing to tag or bump by hand:
+`version` in `plugin/build.gradle.kts` only matters for local builds.
 
 ## Version
 
@@ -32,5 +34,5 @@ The Portal does not allow replacing a published version. Keep the README's `Use`
 
 ## Checking without publishing
 
-Run the **Release** workflow by hand from the Actions tab. It builds and runs `publishPlugins --validate-only` for the
+Run the **CI** workflow by hand from the Actions tab on any branch. After the tests, its `release` job runs `publishPlugins --validate-only` for the
 next version, and uploads and tags nothing.
