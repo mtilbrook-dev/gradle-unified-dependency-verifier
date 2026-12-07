@@ -5,6 +5,16 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Release to the Plugin Portal, raising this part of the last release's version
+        type: choice
+        options: [minor, major, patch]
+        default: minor
+      dry-run:
+        description: Only check the publication. Uploads and tags nothing, and can run on any branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -88,21 +98,21 @@ jobs:
           git diff --exit-code
           test -z "$(git status --porcelain)"
 
-  # Releases to the Gradle Plugin Portal after every merge to main, once every job above has passed. The version is the
-  # last GitHub release with its minor part increased. A merged PR whose title starts with "major" bumps the major part
-  # instead, and one that starts with "patch" bumps the patch part. With no release yet, the first one is 0.1.0.
-  # Run by hand (any branch), the workflow checks the publication without uploading or tagging anything.
-  release:
-    name: Release
+  # Publishes <next version>-SNAPSHOT to GitHub Packages after every merge to main, once every job above has passed. The
+  # next version is the last GitHub release with its minor part increased, or major or patch when the merged PR title
+  # starts with that word. The Plugin Portal does not accept snapshots, so they go here instead.
+  snapshot:
+    name: Snapshot
     needs: [test, sample]
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
+      packages: write
       pull-requests: read
     concurrency:
-      group: release
+      group: snapshot
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,46 +123,72 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            title="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].title // empty')"
-            if [ -z "$title" ]; then
-              echo "::notice::$SHA was not merged from a pull request, so nothing is released"
-              echo "release=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          else
-            title=""
-          fi
+          title="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].title // empty')"
+          shopt -s nocasematch
+          case "$title" in
+            major*) bump=major ;;
+            patch*) bump=patch ;;
+            *) bump=minor ;;
+          esac
           last="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
-          if [ -z "$last" ]; then
-            next="0.1.0"
-          else
-            IFS=. read -r major minor patch <<< "${last#v}"
-            shopt -s nocasematch
-            case "$title" in
-              major*) next="$((major + 1)).0.0" ;;
-              patch*) next="$major.$minor.$((patch + 1))" ;;
-              *) next="$major.$((minor + 1)).0" ;;
-            esac
-          fi
-          echo "PR title: ${title:-none}; last release: ${last:-none}; next: $next"
-          echo "release=true" >> "$GITHUB_OUTPUT"
-          echo "version=$next" >> "$GITHUB_OUTPUT"
+          version="$(.github/scripts/next-version.sh "$last" "$bump")-SNAPSHOT"
+          echo "PR title: ${title:-none}; last release: ${last:-none}; snapshot: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: steps.version.outputs.release == 'true'
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        if: steps.version.outputs.release == 'true'
+        with:
+          cache-read-only: true
+      - name: Publish to GitHub Packages
+        env:
+          ORG_GRADLE_PROJECT_releaseVersion: ${{ steps.version.outputs.version }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.ORG_GRADLE_PROJECT_signingKey }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.ORG_GRADLE_PROJECT_signingPassword }}
+          ORG_GRADLE_PROJECT_signingKeyId: ${{ secrets.ORG_GRADLE_PROJECT_signingKeyId }}
+        run: ./gradlew :unified-dependency-verifier:publishAllPublicationsToGitHubPackagesRepository --console=plain
+
+  # Releases to the Gradle Plugin Portal when the workflow is run by hand on main, once every job above has passed. The
+  # version is the last GitHub release with the chosen part increased. With no release yet, the first one is 0.1.0.
+  # The dry run checks the publication without uploading or tagging anything, and can run on any branch.
+  release:
+    name: Release
+    needs: [test, sample]
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.dry-run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Work out the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          last="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          version="$(.github/scripts/next-version.sh "$last" "$BUMP")"
+          echo "Last release: ${last:-none}; bump: $BUMP; next: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           # A release must not read or write the shared build cache.
           cache-read-only: true
       - name: Publish
-        if: steps.version.outputs.release == 'true'
         env:
-          # Merges upload. A manual run only validates.
-          PUBLISH_FLAGS: ${{ github.event_name == 'push' && ' ' || '--validate-only' }}
+          PUBLISH_FLAGS: ${{ inputs.dry-run && '--validate-only' || ' ' }}
           ORG_GRADLE_PROJECT_releaseVersion: ${{ steps.version.outputs.version }}
           GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
           GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
@@ -161,9 +197,9 @@ jobs:
           ORG_GRADLE_PROJECT_signingKeyId: ${{ secrets.ORG_GRADLE_PROJECT_signingKeyId }}
         # PUBLISH_FLAGS is deliberately unquoted so a blank value adds no argument.
         run: ./gradlew :unified-dependency-verifier:publishPlugins $PUBLISH_FLAGS --console=plain
-      # Tagging comes last, so a failed publish leaves no release and the next merge computes the same version again.
+      # Tagging comes last, so a failed publish leaves no release and the next run computes the same version again.
       - name: Create the GitHub release
-        if: steps.version.outputs.release == 'true' && github.event_name == 'push'
+        if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
