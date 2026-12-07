@@ -1,0 +1,65 @@
+name: Release
+
+# Run by hand from the Actions tab on main. Publishes the next version to the Gradle Plugin Portal and creates its GitHub
+# release. The version is the last GitHub release with the chosen part increased, and 0.1.0 when there is none yet.
+# This does not run the tests: every merge to main has already passed CI before it got here.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Part of the last release's version to increase
+        type: choice
+        options: [minor, major, patch]
+        default: minor
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish to the Gradle Plugin Portal
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Work out the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          last="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          version="$(.github/scripts/next-version.sh "$last" "$BUMP")"
+          echo "Last release: ${last:-none}; bump: $BUMP; next: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # A release must not read or write the shared build cache.
+          cache-read-only: true
+      - name: Publish
+        env:
+          ORG_GRADLE_PROJECT_releaseVersion: ${{ steps.version.outputs.version }}
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.ORG_GRADLE_PROJECT_signingKey }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.ORG_GRADLE_PROJECT_signingPassword }}
+          ORG_GRADLE_PROJECT_signingKeyId: ${{ secrets.ORG_GRADLE_PROJECT_signingKeyId }}
+        run: ./gradlew :unified-dependency-verifier:publishPlugins --console=plain
+      # Tagging comes last, so a failed publish leaves no release and the next run computes the same version again.
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes

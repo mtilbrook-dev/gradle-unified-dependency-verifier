@@ -1,25 +1,21 @@
 # Releasing
 
-Both jobs live at the end of `.github/workflows/ci.yml` and need every other CI job, so nothing is published unless the
-tests and the sample pass. Hosts marked `untested` (macOS x86_64, Windows) report without failing the run, so they do not
-block anything. Artifacts are signed with the PGP key in the repository secrets. `version` in `plugin/build.gradle.kts`
-only matters for local builds.
+## On every merge to `main`
 
-## Snapshots
+The `publish-check` job at the end of `.github/workflows/ci.yml` runs once every other CI job has passed. It runs
+`publishPlugins --validate-only` for the next version, which checks the build, the PGP signing and the Plugin Portal
+credentials without uploading or tagging anything. Hosts marked `untested` (macOS x86_64, Windows) report without failing
+the run, so they do not block it.
 
-Every merge to `main` publishes `<next version>-SNAPSHOT` to GitHub Packages
-(`https://maven.pkg.github.com/mtilbrook-dev/gradle-unified-dependency-verifier`). The Plugin Portal does not accept
-snapshots, so they cannot go there. GitHub Packages requires a token with `read:packages` even for a public repository.
+## Making a release
 
-The next version is the last GitHub release with its minor part increased. If the merged pull request's title starts with
-`major` or `patch` (any case), that part is increased instead. A push to `main` that did not come from a pull request is
-treated as a minor bump.
+Run the **Release** workflow by hand from the Actions tab on `main` and choose `minor` (the default), `major` or `patch`.
+It does not run the tests, since the merge it releases has already passed CI. It publishes the next version to the
+[Gradle Plugin Portal](https://plugins.gradle.org), signed with the PGP key in the repository secrets, then creates the
+`vX.Y.Z` GitHub release. Wait for the CI run on the latest merge to finish, and check its **Publish dry run** job passed,
+before starting a release.
 
-## Releases
-
-Run the **CI** workflow by hand from the Actions tab on `main` and choose `minor` (the default), `major` or `patch`. After
-the tests pass, the `release` job publishes the next version to the [Gradle Plugin Portal](https://plugins.gradle.org) and
-creates the `vX.Y.Z` GitHub release. With no release yet, the first one is 0.1.0.
+The next version is the last GitHub release with the chosen part increased. With no release yet, the first one is 0.1.0.
 
 | Bump | Example, from 1.4.2 |
 |---|---|
@@ -29,18 +25,14 @@ creates the `vX.Y.Z` GitHub release. With no release yet, the first one is 0.1.0
 
 The next run reads the latest GitHub release, so do not delete releases or create them by hand. If a publish fails, no
 release is created and the next run works out the same version again. The Portal does not allow replacing a published
-version. Keep the README's `Use` version in step with the latest release.
-
-Tick **dry-run** to check the publication instead. It runs `publishPlugins --validate-only` for the next version, uploads
-and tags nothing, and can run on any branch.
+version. `version` in `plugin/build.gradle.kts` only matters for local builds, and the Portal rejects snapshots. Keep the
+README's `Use` version in step with the latest release.
 
 ## Secrets
 
 | Secret | Used for |
 |---|---|
-| `GRADLE_PUBLISH_KEY`, `GRADLE_PUBLISH_SECRET` | Plugin Portal API key and secret (releases) |
+| `GRADLE_PUBLISH_KEY`, `GRADLE_PUBLISH_SECRET` | Plugin Portal API key and secret |
 | `ORG_GRADLE_PROJECT_signingKey` | ASCII-armored private PGP key |
 | `ORG_GRADLE_PROJECT_signingKeyId` | Key ID (the last 8 hex characters of the signing subkey) |
 | `ORG_GRADLE_PROJECT_signingPassword` | Passphrase of the key |
-
-Snapshots authenticate with the workflow's own `GITHUB_TOKEN`.

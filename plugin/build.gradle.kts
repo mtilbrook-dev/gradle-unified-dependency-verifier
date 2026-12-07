@@ -8,8 +8,7 @@ plugins {
 }
 
 group = "dev.tilbrook"
-// Set by CI: <next>-SNAPSHOT after a merge to main, the real version for a manual release. Plain builds are snapshots,
-// which the Plugin Portal rejects.
+// Set by the Release workflow. Plain builds are snapshots, which the Plugin Portal rejects, so they cannot be published.
 version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-SNAPSHOT")
 
 dependencies {
@@ -46,17 +45,6 @@ gradlePlugin {
 }
 
 publishing {
-  // Snapshots go here because the Plugin Portal rejects them. Releases go to the Portal with publishPlugins.
-  repositories {
-    maven {
-      name = "GitHubPackages"
-      url = uri("https://maven.pkg.github.com/mtilbrook-dev/gradle-unified-dependency-verifier")
-      credentials {
-        username = providers.environmentVariable("GITHUB_ACTOR").orNull
-        password = providers.environmentVariable("GITHUB_TOKEN").orNull
-      }
-    }
-  }
   publications.withType<MavenPublication>().configureEach {
     pom {
       url = "https://github.com/mtilbrook-dev/gradle-unified-dependency-verifier"
