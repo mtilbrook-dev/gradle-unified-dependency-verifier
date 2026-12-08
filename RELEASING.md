@@ -30,26 +30,30 @@ README's `Use` version in step with the latest release.
 
 ## Signing key
 
-Create a key, export the private half, and save it as the `ORG_GRADLE_PROJECT_signingKey` secret, with its passphrase as
-`ORG_GRADLE_PROJECT_signingPassword`:
+Signing uses three repository secrets. Create a key with a separate signing subkey and store only the subkey, so the
+primary secret key stays off GitHub:
 
 ```bash
-gpg --full-generate-key                       # RSA 4096 or ed25519, with a passphrase
-gpg --list-secret-keys --keyid-format long    # find the key id
-gpg --armor --export-secret-keys <key id>     # the whole output, BEGIN and END lines included, is the secret
+gpg --quick-generate-key "Name <email>" rsa4096 cert 2y     # certify-only primary key
+gpg --quick-add-key <fingerprint> rsa4096 sign 2y           # signing subkey
+gpg --list-secret-keys --keyid-format long --with-subkey-fingerprint
+gpg --armor --export-secret-subkeys <fingerprint>           # the whole output, BEGIN and END lines included
 ```
 
-`ORG_GRADLE_PROJECT_signingKeyId` is optional. Leave it out when the key has one signing key. If the key has a separate
-signing subkey, set it to the last 8 characters of the *subkey's* fingerprint, not the primary key's. CI runs
-`.github/scripts/check-signing-key.sh` before publishing. It imports the key into a throwaway keyring, signs a test
-string, and prints the key IDs that are valid for `signingKeyId`, without printing the key. The same script works
-locally with the three variables exported.
+- `ORG_GRADLE_PROJECT_signingKey` is that exported armored secret subkey.
+- `ORG_GRADLE_PROJECT_signingPassword` is the key's passphrase.
+- `ORG_GRADLE_PROJECT_signingKeyId` is the last 8 characters of the *signing subkey's* fingerprint, not the primary
+  key's.
+
+CI runs `.github/scripts/check-signing-key.sh` before publishing. It requires all three, imports the key into a throwaway
+keyring, signs a test string, and prints the key IDs that are valid for `signingKeyId`, without printing the key. The
+same script works locally with the three variables exported.
 
 ## Secrets
 
 | Secret | Used for |
 |---|---|
 | `GRADLE_PUBLISH_KEY`, `GRADLE_PUBLISH_SECRET` | Plugin Portal API key and secret |
-| `ORG_GRADLE_PROJECT_signingKey` | ASCII-armored private PGP key |
-| `ORG_GRADLE_PROJECT_signingKeyId` | Key ID (the last 8 hex characters of the signing subkey) |
-| `ORG_GRADLE_PROJECT_signingPassword` | Passphrase of the key |
+| `ORG_GRADLE_PROJECT_signingKey` | ASCII-armored secret signing subkey (`gpg --armor --export-secret-subkeys`) |
+| `ORG_GRADLE_PROJECT_signingKeyId` | Last 8 hex characters of the signing subkey's fingerprint |
+| `ORG_GRADLE_PROJECT_signingPassword` | Passphrase of the signing key |
