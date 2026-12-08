@@ -72,15 +72,24 @@ publishing {
 
 // The Plugin Publish plugin signs everything it publishes once the signing plugin is applied. CI passes the key as the
 // signingKey, signingKeyId and signingPassword Gradle properties (ORG_GRADLE_PROJECT_* environment variables). Without a
-// key nothing is signed and publishing fails, so a release can never go out unsigned. Building and testing do not sign.
+// key publishing fails, so a release can never go out unsigned. Building and testing do not sign.
+val signingKey = providers.gradleProperty("signingKey").orNull?.takeIf { it.isNotBlank() }
 signing {
-  val key = providers.gradleProperty("signingKey").orNull
-  if (!key.isNullOrBlank()) {
+  if (signingKey != null) {
     useInMemoryPgpKeys(
       providers.gradleProperty("signingKeyId").orNull?.takeIf { it.isNotBlank() },
-      key,
+      signingKey,
       providers.gradleProperty("signingPassword").orNull,
     )
+  }
+}
+val signingKeyConfigured = signingKey != null
+tasks.withType<Sign>().configureEach {
+  doFirst {
+    check(signingKeyConfigured) {
+      "No PGP signing key. Pass the armored private key as the signingKey Gradle property " +
+        "(ORG_GRADLE_PROJECT_signingKey), with signingPassword and, if the key has subkeys, signingKeyId"
+    }
   }
 }
 
