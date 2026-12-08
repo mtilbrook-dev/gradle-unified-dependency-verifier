@@ -48,6 +48,12 @@ jobs:
         with:
           # A release must not read or write the shared build cache.
           cache-read-only: true
+      - name: Check the signing key
+        env:
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.ORG_GRADLE_PROJECT_signingKey }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.ORG_GRADLE_PROJECT_signingPassword }}
+          ORG_GRADLE_PROJECT_signingKeyId: ${{ secrets.ORG_GRADLE_PROJECT_signingKeyId }}
+        run: .github/scripts/check-signing-key.sh
       - name: Publish
         env:
           ORG_GRADLE_PROJECT_releaseVersion: ${{ steps.version.outputs.version }}
