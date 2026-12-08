@@ -87,8 +87,8 @@ val signingKeyConfigured = signingKey != null
 tasks.withType<Sign>().configureEach {
   doFirst {
     check(signingKeyConfigured) {
-      "No PGP signing key. Pass the armored private key as the signingKey Gradle property " +
-        "(ORG_GRADLE_PROJECT_signingKey), with signingPassword and, if the key has subkeys, signingKeyId"
+      "No PGP signing key. Pass the armored secret signing subkey as the signingKey Gradle property " +
+        "(ORG_GRADLE_PROJECT_signingKey), with signingPassword and signingKeyId"
     }
   }
 }
