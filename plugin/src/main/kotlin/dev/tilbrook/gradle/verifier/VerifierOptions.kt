@@ -10,6 +10,8 @@ import java.io.Serializable
 data class VerifierOptions(
   val locking: Boolean,
   val verification: Boolean,
+  /** Whether a build without any module lockfile fails instead of enforcing nothing. */
+  val requireLockfiles: Boolean,
   val signatures: Boolean,
   val ignoredConfigurations: String?,
   val keyServers: List<String>,
@@ -20,6 +22,9 @@ data class VerifierOptions(
 
   val enforcing: Boolean get() = !generating && (locking || verification)
 
+  /** The options of a build that has no module lockfile yet and does not require one. */
+  fun dormant(): VerifierOptions = copy(locking = false, verification = false)
+
   fun isIgnored(configuration: String): Boolean =
     ignoredConfigurations != null && Regex(ignoredConfigurations).matches(configuration)
 
@@ -28,6 +33,7 @@ data class VerifierOptions(
     const val ENABLED = "$PREFIX.enabled"
     const val LOCKING = "$PREFIX.locking"
     const val VERIFICATION = "$PREFIX.verification"
+    const val REQUIRE_LOCKFILES = "$PREFIX.requireLockfiles"
     const val SIGNATURES = "$PREFIX.signatures"
     const val WINDOWS = "$PREFIX.windows"
     const val KEY_SERVERS = "$PREFIX.keyServers"
@@ -59,6 +65,7 @@ data class VerifierOptions(
       return VerifierOptions(
         locking = enabled && flag(LOCKING, true),
         verification = enabled && flag(VERIFICATION, true),
+        requireLockfiles = flag(REQUIRE_LOCKFILES, isCi(providers.environmentVariable("CI").orNull)),
         signatures = flag(SIGNATURES, true),
         ignoredConfigurations = providers.gradleProperty(IGNORED_CONFIGURATIONS).orNull,
         keyServers = providers.gradleProperty(KEY_SERVERS).orNull?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)
@@ -68,6 +75,9 @@ data class VerifierOptions(
         generating = taskNames.any(::isGenerateTask),
       )
     }
+
+    /** GitHub Actions, GitLab CI, CircleCI, Buildkite, Bitbucket Pipelines and others set `CI`, mostly to `true`. */
+    internal fun isCi(value: String?): Boolean = value != null && value.trim().lowercase() !in setOf("", "false", "0")
 
     /** Accepts `:app:generateModuleLockfile` and Gradle's camel case abbreviations such as `gML` or `genModLock`. */
     internal fun isGenerateTask(taskName: String): Boolean {

@@ -35,25 +35,27 @@ class UnifiedDependencyVerifierPlugin : Plugin<Settings> {
     settings.gradle.settingsEvaluated {
       val modules = modules(settings.rootProject)
       val verification = GradleVerification(settings.gradle as GradleInternal)
-      try {
+      val effective = try {
         when {
-          options.generating -> GeneratorSession.start(settings, options, layout, modules, verification)
+          options.generating -> options.also { GeneratorSession.start(settings, options, layout, modules, verification) }
           options.enforcing -> enforce(settings, options, layout, modules, verification)
+          else -> options
         }
       } catch (e: InvalidModuleLockfileException) {
         throw GradleException("${e.message}\nRun ./gradlew ${VerifierOptions.GENERATE_TASK} to regenerate the lockfiles", e)
       }
-      settings.gradle.lifecycle.beforeProject(ModuleAction(ModuleSetup(options, layout), modules))
+      settings.gradle.lifecycle.beforeProject(ModuleAction(ModuleSetup(effective, layout), modules))
     }
   }
 
+  /** Returns the options the modules enforce, which are dormant in a build that has not generated any lockfile yet. */
   private fun enforce(
     settings: Settings,
     options: VerifierOptions,
     layout: VerifierLayout,
     modules: Map<String, File>,
     verification: GradleVerification,
-  ) {
+  ): VerifierOptions {
     val lockfiles = modules.mapNotNull { (path, dir) ->
       val file = layout.moduleLockfile(dir)
       // Read through a provider to make the content an input of the configuration cache.
@@ -61,15 +63,27 @@ class UnifiedDependencyVerifierPlugin : Plugin<Settings> {
       text?.let { path to parseModuleLockfile(it, file, path) }
     }.toMap()
 
+    val logger = Logging.getLogger(UnifiedDependencyVerifierPlugin::class.java)
+    // Adding the plugin must not break the next build or IDE sync. Once any module has a lockfile, every module
+    // needs one, so that adding a module or deleting one lockfile cannot switch enforcement off unnoticed.
+    if (lockfiles.isEmpty()) {
+      if (!options.requireLockfiles) {
+        logger.lifecycle(
+          "No ${ModuleLockfile.FILE_NAME} exists yet, so dependencies are neither locked nor verified. " +
+            "Run ./gradlew ${VerifierOptions.GENERATE_TASK} build and commit the result to start enforcing them.",
+        )
+        return options.dormant()
+      }
+      logger.warn(
+        "No ${ModuleLockfile.FILE_NAME} exists, and ${VerifierOptions.REQUIRE_LOCKFILES} is on (it is by default when " +
+          "the CI environment variable is set), so every dependency will be rejected. " +
+          "Run ./gradlew ${VerifierOptions.GENERATE_TASK} build and commit the result.",
+      )
+    }
+
     val projector = LockProjector(options, layout)
     if (options.locking) modules.keys.forEach { projector.projectLocking(it, lockfiles[it]) }
     if (options.verification) {
-      if (lockfiles.isEmpty()) {
-        Logging.getLogger(UnifiedDependencyVerifierPlugin::class.java).warn(
-          "No ${ModuleLockfile.FILE_NAME} found. Dependency verification will reject every dependency until you run " +
-            "./gradlew ${VerifierOptions.GENERATE_TASK}",
-        )
-      }
       listOf(layout.keyring, layout.projectGradleDir.resolve("verification-metadata.xml")).forEach {
         settings.providers.fileContents(settings.layout.rootDirectory.file(it.path)).asText.orNull
       }
@@ -78,6 +92,7 @@ class UnifiedDependencyVerifierPlugin : Plugin<Settings> {
       // `--write-verification-metadata` is Gradle's own generator, leave it alone.
       if (settings.startParameter.writeDependencyVerifications.isEmpty()) verification.enforce(layout.verificationDir)
     }
+    return options
   }
 
   private fun modules(project: ProjectDescriptor): Map<String, File> =
