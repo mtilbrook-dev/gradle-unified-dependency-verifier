@@ -28,6 +28,9 @@ class FunctionalTest(private val gradleVersion: String) {
   // Fixed so that results do not depend on the machine that runs the tests.
   private var host = "macos-aarch64"
 
+  // The CI environment variable of test builds. The one of the machine running the tests is never passed on.
+  private var ci: String? = null
+
   companion object {
     private val key by lazy { TestRepository.Key() }
     private val otherKey by lazy { TestRepository.Key() }
@@ -104,6 +107,7 @@ class FunctionalTest(private val gradleVersion: String) {
     .withProjectDir(root)
     .withGradleVersion(gradleVersion)
     .withPluginClasspath()
+    .withEnvironment(System.getenv() - "CI" + listOfNotNull(ci?.let { "CI" to it }))
     .withArguments(args.toList() + listOf("$prefix.host=$host", "$prefix.keyServers=", "--stacktrace"))
 
   private fun run(vararg args: String): BuildResult = runner(*args).build()
@@ -459,10 +463,38 @@ class FunctionalTest(private val gradleVersion: String) {
   }
 
   @Test
-  fun `a missing lockfile is an error`() {
+  fun `a build without any lockfile enforces nothing`() {
+    val result = run("check", "resolve")
+    assertTrue(result.output, "No module.lockfile exists yet" in result.output)
+    assertEquals(TaskOutcome.SKIPPED, result.task(":app:configureModuleLockValidation")!!.outcome)
+    assertTrue(result.output, "resolved: [lib-1.0.jar, transitive-1.0.jar]" in result.output)
+  }
+
+  @Test
+  fun `a missing lockfile is an error when lockfiles are required`() {
+    val required = "$prefix.requireLockfiles=true"
+    fail("resolve", required, expected = "there is no module.lockfile")
+    fail("resolve", required, "$prefix.locking=false", expected = "Dependency verification failed")
+    fail("check", required, "$prefix.locking=false", expected = "has no module.lockfile")
+  }
+
+  @Test
+  fun `lockfiles are required on CI`() {
+    ci = "true"
     fail("resolve", expected = "there is no module.lockfile")
-    fail("resolve", "$prefix.locking=false", expected = "Dependency verification failed")
-    fail("check", "$prefix.locking=false", expected = "has no module.lockfile")
+    run("resolve", "$prefix.requireLockfiles=false")
+    ci = "false"
+    run("resolve")
+  }
+
+  @Test
+  fun `once a module has a lockfile every module needs one`() {
+    settings("app", "lib")
+    write("lib/build.gradle.kts", javaModule("""api("g:other:1.0")"""))
+    generate()
+    root.resolve("lib/module.lockfile").delete()
+    fail(":lib:resolve", expected = "there is no module.lockfile")
+    fail(":lib:resolve", "$prefix.locking=false", expected = "Dependency verification failed")
   }
 
   @Test

@@ -33,6 +33,14 @@ Nothing has to be applied to modules. The settings plugin detects what each one 
 | `configureModuleLockValidation` | every module, part of `check` | Configures locking and verification, then compares the module with its lockfile |
 | `mergeModuleLockfiles` | root project | Merges all modules into `gradle.lockfile` at the project root |
 
+Adding the plugin changes nothing yet: as long as no module has a `module.lockfile`, nothing is locked or verified, and
+every build says so. Enforcement starts with the first lockfile. From then on every module needs one, so a new module
+fails until its lockfile is generated.
+
+On CI a build without any lockfile fails instead, so that deleting them all cannot switch enforcement off unnoticed. CI
+is detected by the `CI` environment variable, which GitHub Actions, GitLab CI and most other CI services set. Set
+`requireLockfiles` where it is not, as on Jenkins.
+
 Generate with your usual build tasks, at least the first time and after upgrading plugins:
 
 ```bash
@@ -98,6 +106,7 @@ All start with `dev.tilbrook.dependencyVerifier.` and can be set in `gradle.prop
 | `enabled` | `true` | Turns all enforcement off when `false` |
 | `locking` | `true` | Enforce versions |
 | `verification` | `true` | Enforce checksums and signatures |
+| `requireLockfiles` | `true` on CI | Fail a build that has no `module.lockfile` at all, instead of enforcing nothing |
 | `signatures` | `true` | Check PGP signatures as well as checksums |
 | `windows` | `false` | Also resolve Windows |
 | `ignoredConfigurations` | | Regex of classpaths that are not locked |
@@ -109,8 +118,8 @@ Anything but `true` or `false` is an error, so that a typo does not disable enfo
 ## How it works
 
 Gradle resolves dependencies before the first task runs, so a task alone would be too late to configure anything. When
-settings have been evaluated, every `module.lockfile` is parsed and translated into Gradle's native formats under
-`.gradle/unified-dependency-verifier`:
+settings have been evaluated, every `module.lockfile` is parsed. If there is none, and none is required, nothing is
+configured. Otherwise they are translated into Gradle's native formats under `.gradle/unified-dependency-verifier`:
 
 - **Locking** uses public API: `dependencyLocking.lockFile` points to the derived lock state. Classpaths that are not in
   the lockfile fail to resolve, where Gradle alone would leave them unlocked.
