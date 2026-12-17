@@ -106,7 +106,9 @@ class ModuleLockfileTest {
     assertEquals("file:libs/repo", RepositoryKeys.of(File("/work/build/libs/repo").toURI(), root, home))
     assertEquals("file:.", RepositoryKeys.of(File("/work/build").toURI(), root, home))
     assertEquals("file:~/.m2/repository", RepositoryKeys.of(File("/home/me/.m2/repository").toURI(), root, home))
-    assertEquals("file:/opt/repo", RepositoryKeys.of(File("/opt/repo").toURI(), root, home))
+    // Elsewhere the URL stays absolute, with a drive on Windows.
+    val elsewhere = File("/opt/repo").toURI()
+    assertEquals(elsewhere.toString().trimEnd('/'), RepositoryKeys.of(elsewhere, root, home))
     assertEquals(null, RepositoryKeys.of(null, root, home))
   }
 

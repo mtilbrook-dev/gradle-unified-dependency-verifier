@@ -12,10 +12,12 @@ object RepositoryKeys {
   fun of(url: URI?, rootDir: File, homeDir: File? = System.getProperty("user.home")?.let(::File)): String? {
     if (url == null) return null
     if (url.scheme == "file") {
-      val path = File(url).toPath().normalize()
-      val root = rootDir.toPath().normalize()
+      // A URI is always absolute, a File need not be. On Windows "/work" lacks the drive that its URI has.
+      fun absolute(file: File) = file.toPath().toAbsolutePath().normalize()
+      val path = absolute(File(url))
+      val root = absolute(rootDir)
       if (path.startsWith(root)) return "file:" + root.relativize(path).toString().replace(File.separatorChar, '/').ifEmpty { "." }
-      val home = homeDir?.toPath()?.normalize()
+      val home = homeDir?.let(::absolute)
       if (home != null && path.startsWith(home)) return "file:~/" + home.relativize(path).toString().replace(File.separatorChar, '/')
     }
     return url.normalize().toString().trimEnd('/')
