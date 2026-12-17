@@ -6,6 +6,7 @@ import dev.tilbrook.gradle.verifier.VerifierOptions
 import dev.tilbrook.gradle.verifier.host.Host
 import dev.tilbrook.gradle.verifier.host.HostName
 import dev.tilbrook.gradle.verifier.internal.ArtifactRecorder
+import dev.tilbrook.gradle.verifier.internal.RepositoryRegistry
 import dev.tilbrook.gradle.verifier.internal.coordinates
 import dev.tilbrook.gradle.verifier.model.ConfigurationUse
 import dev.tilbrook.gradle.verifier.model.LockedComponent
@@ -27,6 +28,10 @@ import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import org.gradle.api.attributes.Attribute
 import org.gradle.api.Named
+import org.gradle.api.artifacts.repositories.ArtifactRepository
+import org.gradle.api.initialization.resolve.RepositoriesMode
+import org.gradle.api.internal.GradleInternal
+import org.gradle.api.internal.artifacts.result.ResolvedComponentResultInternal
 import org.gradle.internal.component.external.model.ModuleComponentArtifactIdentifier
 import org.gradle.maven.MavenModule
 import org.gradle.maven.MavenPomArtifact
@@ -49,13 +54,31 @@ internal class ModuleGenerator(
   private val recorder: ArtifactRecorder = session.recorder
   private val uses = sortedMapOf<ModuleCoordinates, Uses>()
   private val files = LinkedHashSet<ArtifactRecorder.FileKey>()
+  /** The repositories that served each component to this module, as keys of the lockfile. */
+  private val repositoryKeys = HashMap<ModuleCoordinates, MutableSet<String>>()
+  private val registry = RepositoryRegistry.of(project.gradle)
   private val problems = mutableListOf<String>()
 
   /** Where artifacts and POMs can be looked up again, one for the module and one for its plugins. */
-  private inner class Scope(val configurations: ConfigurationContainer, val dependencies: DependencyHandler) {
+  private inner class Scope(
+    val configurations: ConfigurationContainer,
+    val dependencies: DependencyHandler,
+    /** The repositories it resolves with. */
+    val repositories: () -> List<ArtifactRepository>,
+  ) {
     val components = sortedSetOf<ModuleCoordinates>()
     val losers = sortedSetOf<ModuleCoordinates>()
     val probed = HashMap<Pair<ModuleCoordinates, Host>, String?>()
+    private val keys = HashMap<String, String?>()
+
+    /**
+     * The key of the repository resolution results call [name]. Names are only unique within one repository handler,
+     * so the scope's own handler is asked first. Repositories a plugin added and removed again are found elsewhere.
+     */
+    fun keyOf(name: String): String? = keys.getOrPut(name) {
+      val own = repositories().mapNotNull(RepositoryRegistry::descriptorOf).firstOrNull { it.name == name }
+      if (own != null) RepositoryRegistry.keyOf(own, setup.layout.rootDir) else registry.keyOfName(name, setup.layout.rootDir)
+    }
   }
 
   private class Uses {
@@ -65,7 +88,7 @@ internal class ModuleGenerator(
   }
 
   fun generate() {
-    val module = Scope(project.configurations, project.dependencies)
+    val module = Scope(project.configurations, project.dependencies, ::moduleRepositories)
     val lockedNames = sortedSetOf<String>()
     // Copy first, resolving one configuration can create others.
     project.configurations.toList().filter { it.isUsable() }.sortedBy { it.name }.forEach { configuration ->
@@ -80,7 +103,9 @@ internal class ModuleGenerator(
     files += recorder.resolveSiblings(files, options.hosts)
     resolveMetadata(module)
 
-    val buildscript = Scope(project.buildscript.configurations, project.buildscript.dependencies)
+    val buildscript = Scope(project.buildscript.configurations, project.buildscript.dependencies) {
+      project.buildscript.repositories.toList()
+    }
     project.buildscript.configurations.findByName("classpath")?.let {
       resolve(buildscript, it, locked = false, label = "buildscript")
       resolveMetadata(buildscript)
@@ -124,6 +149,8 @@ internal class ModuleGenerator(
           use == null -> setOf(ModuleLockfile.METADATA)
           else -> use.tooling
         },
+        // Parents and BOMs that cannot be resolved on their own fall back to where the build found them.
+        repositories = repositoryKeys[id]?.toSortedSet() ?: recorder.repositoriesOf(id),
         files = locked.filterKeys { it.component == id }.values.toList(),
       )
     }.filter { it.files.isNotEmpty() || it.locked.isNotEmpty() }
@@ -179,6 +206,7 @@ internal class ModuleGenerator(
     required: Boolean,
   ): List<ModuleCoordinates> {
     val components = walk(root)
+    noteRepositories(scope, components)
     components.flatMap { it.dependencies }.forEach { dependency ->
       if (dependency is UnresolvedDependencyResult && required) problems += "$label: ${rootMessage(dependency.failure)}"
       if (dependency is ResolvedDependencyResult) loser(dependency)?.let { scope.losers += it }
@@ -297,9 +325,47 @@ internal class ModuleGenerator(
   private fun resolveMetadata(scope: Scope) {
     // Whether Gradle came across these in this build depends on caches and on what other modules did,
     // so they are read on purpose to always produce the same lockfile.
-    scope.losers.forEach { detached(scope, listOf(it.toString()), transitive = false).incoming.resolutionResult.root }
+    scope.losers.forEach {
+      noteRepositories(scope, walk(detached(scope, listOf(it.toString()), transitive = false).incoming.resolutionResult.root))
+    }
     val closure = PomWalker { ids -> fetchPoms(scope, ids) }.closure(scope.components + scope.losers)
     closure.forEach { files += recorder.metadataKeys(it) }
+    resolveRepositories(scope, closure.filter { it !in repositoryKeys })
+  }
+
+  /**
+   * Parents and imported BOMs are read through artifact queries, whose results do not say which repository answered.
+   * Resolving them as dependencies does. Each round holds one version of every module, so that none conflict.
+   */
+  private fun resolveRepositories(scope: Scope, ids: Collection<ModuleCoordinates>) {
+    val rounds = ids.groupBy { it.group to it.name }.values
+    (0 until (rounds.maxOfOrNull { it.size } ?: 0)).forEach { round ->
+      val notations = rounds.mapNotNull { it.getOrNull(round)?.toString() }
+      try {
+        noteRepositories(scope, walk(detached(scope, notations, transitive = false).incoming.resolutionResult.root))
+      } catch (e: Exception) {
+        project.logger.info("Cannot tell where the metadata of '{}' came from: {}", project.path, rootMessage(e))
+      }
+    }
+  }
+
+  /** Resolution results name the repository of each component. Despite its name, `getRepositoryId` does the same. */
+  private fun noteRepositories(scope: Scope, components: Collection<ResolvedComponentResult>) {
+    components.forEach { component ->
+      val id = component.id as? ModuleComponentIdentifier ?: return@forEach
+      val name = (component as? ResolvedComponentResultInternal)?.repositoryName ?: return@forEach
+      scope.keyOf(name)?.let { repositoryKeys.getOrPut(id.coordinates(), ::sortedSetOf) += it }
+    }
+  }
+
+  /** What the module's own configurations resolve with, as Gradle picks them from the project and settings. */
+  private fun moduleRepositories(): List<ArtifactRepository> {
+    val settings = (project.gradle as GradleInternal).settings.dependencyResolutionManagement
+    val own = project.repositories.toList()
+    return when {
+      settings.repositoriesMode.get() == RepositoriesMode.PREFER_SETTINGS -> settings.repositories.toList()
+      else -> own.ifEmpty { settings.repositories.toList() }
+    }
   }
 
   private fun fetchPoms(scope: Scope, ids: Set<ModuleCoordinates>): Map<ModuleCoordinates, File> {

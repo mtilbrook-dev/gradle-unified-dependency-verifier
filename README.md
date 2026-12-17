@@ -1,8 +1,9 @@
 # Unified Dependency Verifier
 
 A Gradle settings plugin that gives every module one `module.lockfile`. It holds the versions, classpaths, SHA-256
-checksums and PGP signing keys of everything the module resolves, and drives both of Gradle's built-in mechanisms:
-dependency locking and dependency verification.
+checksums, PGP signing keys and source repositories of everything the module resolves. It drives both of Gradle's
+built-in mechanisms, dependency locking and dependency verification, and pins every dependency to the repository it
+came from.
 
 Requires Gradle 9.5 or newer and JDK 17. Tested with Gradle 9.5.1, 9.7.1, 9.8.2 and 9.9.2 on JDK 21, on macOS aarch64
 and on Linux aarch64 and x86_64 (the latter emulated with QEMU). macOS x86_64, Windows and other JDKs have not been tried.
@@ -57,7 +58,7 @@ with Gradle's own `--write-locks`. Review the diff.
 ## The lockfile
 
 ```ini
-format=1
+format=2
 module=:app
 type=kotlin-jvm
 hosts=linux-aarch64,linux-x86_64,macos-aarch64,macos-x86_64
@@ -65,16 +66,19 @@ configurations=compileClasspath,runtimeClasspath,…
 
 [com.squareup.okhttp3:okhttp-jvm:5.1.0]
 transitive=compileClasspath,runtimeClasspath
+repository=https://repo.maven.apache.org/maven2
 file=okhttp-jvm-5.1.0.jar sha256=9b2c… pgp=1D217F8475EEE9F19AB8DD6B793FD5751A0F0780
 
 [org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.9.4.2]
 transitive=runtimeClasspath@linux-x86_64
+repository=https://repo.maven.apache.org/maven2
 file=skiko-awt-runtime-linux-x64-0.9.4.2.jar sha256=0603… pgp=… host=linux-x86_64
 ```
 
 - `direct` and `transitive` are locked classpaths. `@host` limits one to some hosts.
 - `tooling` is any other configuration (compilers, annotation processing tools, `buildscript`). Its files are verified,
   its versions are not locked. `(metadata)` marks parent POMs and BOMs.
+- `repository` is the URL of the repository that served the component (see [Repositories](#repositories)).
 - `pgp` is a key whose signature was checked. `pgp-unknown` is a key that could not be obtained and `pgp-failed` a
   signature that is wrong. Files with either are still verified by checksum, and generating warns about them.
 
@@ -97,6 +101,24 @@ default. Three kinds of host dependence are handled:
   its own dependencies.
 - **Attributes** (`org.gradle.native.operatingSystem` and `.architecture`). The graph is resolved again with other values.
 
+## Repositories
+
+Each component records the repository that served it, and it is then only looked up there. A repository declared
+earlier, or added later, cannot take over a dependency, even if it serves a file with the same checksum. Gradle's
+`exclusiveContent` does the same thing by hand.
+
+- Repositories are identified by URL, without a trailing slash. A `file:` repository inside the build is recorded
+  relative to it (`file:libs/repo`), and one in the home directory as `file:~/…`, so that every checkout agrees.
+- A component that comes from several repositories, for example from the Plugin Portal for a buildscript and from Maven
+  Central for a classpath, lists them all. When modules disagree, every module's repositories are allowed.
+- A version that no lockfile mentions may come from the repositories of the module's other versions. So a version
+  range is not looked up anywhere else either, and a dependency confusion attack through a new version fails.
+- When a pinned repository goes away or changes its URL, for example to move to a mirror or proxy, the build fails with
+  Gradle's `Could not find …`. Regenerate to record the new repository.
+- Components of repositories without a URL, like `flatDir`, are not pinned, and such repositories serve no pinned
+  component. Lockfiles of format 1, written before repositories were recorded, are still read, and their components
+  are not pinned until they are regenerated.
+
 ## Properties
 
 All start with `dev.tilbrook.dependencyVerifier.` and can be set in `gradle.properties` or with `-P`.
@@ -106,6 +128,7 @@ All start with `dev.tilbrook.dependencyVerifier.` and can be set in `gradle.prop
 | `enabled` | `true` | Turns all enforcement off when `false` |
 | `locking` | `true` | Enforce versions |
 | `verification` | `true` | Enforce checksums and signatures |
+| `repositories` | `true` | Only look up each locked component in the repositories it came from |
 | `requireLockfiles` | `true` on CI | Fail a build that has no `module.lockfile` at all, instead of enforcing nothing |
 | `signatures` | `true` | Check PGP signatures as well as checksums |
 | `windows` | `false` | Also resolve Windows |
@@ -127,6 +150,11 @@ configured. Otherwise they are translated into Gradle's native formats under `.g
   plugin itself. The plugin creates Gradle's own verifier for the derived metadata and puts it into Gradle's services
   before any project is configured. This relies on internals, all of it in the `internal` package. If
   a Gradle version moves them, the build fails instead of running unverified.
+- **Repositories** are pinned in the same place. Each repository Gradle resolves with is wrapped in the filter Gradle
+  itself uses for `content { }`, which also applies when Gradle picks a version from a range. Content filters declared
+  through public API would not do: the repositories of `pluginManagement` cannot be changed any more once the settings
+  plugin has been resolved through them. Resolvers only know a repository by a hash of its configuration, so the plugin
+  keeps track of every repository the build declares, in settings, projects and buildscripts, to find its URL.
 
 An existing `gradle/verification-metadata.xml` and `verification-keyring.keys` stay in effect. The configuration
 cache is supported. With isolated projects, only enforcement of Java modules has been tested.
@@ -146,6 +174,8 @@ cache is supported. With isolated projects, only enforcement of Java modules has
 - The `aapt2` Google publishes for Linux is x86_64 only, so Android resources cannot be built on Linux aarch64 without
   emulation. It is still verified there.
 - Newer JDKs are expected to warn about reflection on final fields, which putting the verifier in place needs.
+- A configuration that calls `resolutionStrategy.disableDependencyVerification()` is neither verified nor pinned to
+  repositories.
 - Gradle does not verify snapshots. Their versions are locked and their files are not recorded.
 - Resolving other hosts downloads their files. With Kotlin/Native targets that is several hundred MB per host, once.
 - Gradle's messages about failed verification suggest editing `verification-metadata.xml`. Run

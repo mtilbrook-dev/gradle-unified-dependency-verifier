@@ -1,8 +1,10 @@
 package dev.tilbrook.gradle.verifier
 
 import dev.tilbrook.gradle.verifier.internal.GradleVerification
+import dev.tilbrook.gradle.verifier.internal.RepositoryRegistry
 import dev.tilbrook.gradle.verifier.model.InvalidModuleLockfileException
 import dev.tilbrook.gradle.verifier.model.ModuleLockfile
+import dev.tilbrook.gradle.verifier.model.RepositoryPins
 import dev.tilbrook.gradle.verifier.module.ModuleLockBasePlugin
 import dev.tilbrook.gradle.verifier.task.MergeModuleLockfiles
 import org.gradle.api.GradleException
@@ -44,6 +46,11 @@ class UnifiedDependencyVerifierPlugin : Plugin<Settings> {
       } catch (e: InvalidModuleLockfileException) {
         throw GradleException("${e.message}\nRun ./gradlew ${VerifierOptions.GENERATE_TASK} to regenerate the lockfiles", e)
       }
+      if (effective.watchesRepositories) {
+        val registry = RepositoryRegistry.of(settings.gradle)
+        registry.watch(settings.pluginManagement.repositories)
+        registry.watch(settings.dependencyResolutionManagement.repositories)
+      }
       settings.gradle.lifecycle.beforeProject(ModuleAction(ModuleSetup(effective, layout), modules))
     }
   }
@@ -83,14 +90,23 @@ class UnifiedDependencyVerifierPlugin : Plugin<Settings> {
 
     val projector = LockProjector(options, layout)
     if (options.locking) modules.keys.forEach { projector.projectLocking(it, lockfiles[it]) }
+    // `--write-verification-metadata` is Gradle's own generator, leave it alone.
+    val verify = options.verification && settings.startParameter.writeDependencyVerifications.isEmpty()
     if (options.verification) {
       listOf(layout.keyring, layout.projectGradleDir.resolve("verification-metadata.xml")).forEach {
         settings.providers.fileContents(settings.layout.rootDirectory.file(it.path)).asText.orNull
       }
       val ideSync = settings.providers.systemProperty("idea.sync.active").orNull.toBoolean()
       projector.projectVerification(lockfiles.values, ideSync)
-      // `--write-verification-metadata` is Gradle's own generator, leave it alone.
-      if (settings.startParameter.writeDependencyVerifications.isEmpty()) verification.enforce(layout.verificationDir)
+    }
+    val pins = if (options.repositories) RepositoryPins.of(lockfiles.values).takeUnless { it.isEmpty } else null
+    if (verify || pins != null) {
+      verification.enforce(
+        gradleDir = layout.verificationDir.takeIf { verify },
+        pins = pins,
+        registry = RepositoryRegistry.of(settings.gradle),
+        rootDir = layout.rootDir,
+      )
     }
     return options
   }
