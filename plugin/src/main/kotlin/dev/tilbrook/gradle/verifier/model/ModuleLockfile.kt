@@ -3,11 +3,15 @@ package dev.tilbrook.gradle.verifier.model
 import dev.tilbrook.gradle.verifier.host.Host
 
 data class ModuleCoordinates(val group: String, val name: String, val version: String) : Comparable<ModuleCoordinates> {
-  override fun compareTo(other: ModuleCoordinates): Int = toString().compareTo(other.toString())
+  // Group, then name, so a name that is a prefix of another sorts first. Version only breaks ties, which keeps
+  // every version of a module on adjacent lines.
+  override fun compareTo(other: ModuleCoordinates): Int = ORDER.compare(this, other)
 
   override fun toString(): String = "$group:$name:$version"
 
   companion object {
+    private val ORDER = compareBy<ModuleCoordinates>({ it.group }, { it.name }, { it.version })
+
     fun parse(text: String): ModuleCoordinates {
       val parts = text.split(':')
       require(parts.size == 3 && parts.all { it.isNotEmpty() }) { "expected group:name:version but was '$text'" }
