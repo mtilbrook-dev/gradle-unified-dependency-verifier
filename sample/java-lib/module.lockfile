@@ -20,6 +20,12 @@ transitive=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeCla
 file=failureaccess-1.0.3.jar sha256=cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
 file=failureaccess-1.0.3.pom sha256=c54beff37f6d42d43e14722d54a522c9ad51ef97fc5b79277e62a3ebf882f3bb pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
 
+[com.google.guava:guava:33.4.8-jre]
+direct=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+file=guava-33.4.8-jre.jar sha256=f3d7f57f67fd622f4d468dfdd692b3a5e3909246c28017ac3263405f0fe617ed pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
+file=guava-33.4.8-jre.module sha256=58a3357303069a21930e7b9fe9b864de8bfb8bd4607433dbe48263459620cffc pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
+file=guava-33.4.8-jre.pom sha256=04365d4b6ef22c8cf9349fe628069fc3e81a2c838351402ef4e95f9e757beebc pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
+
 [com.google.guava:guava-parent:26.0-android]
 tooling=(metadata)
 file=guava-parent-26.0-android.pom sha256=f8698ab46ca996ce889c1afc8ca4f25eb8ac6b034dc898d4583742360016cc04 pgp=694621A7227D8D5289699830ABE9F3126BB741C1
@@ -31,12 +37,6 @@ file=guava-parent-33.4.0-android.pom sha256=7220ede61026596fbc720ee4b93246fa2d14
 [com.google.guava:guava-parent:33.4.8-jre]
 tooling=(metadata)
 file=guava-parent-33.4.8-jre.pom sha256=a03c5199a1be14443df7fd40ba8673b1c6aae04deef6688ce7d573ea489e3a20 pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
-
-[com.google.guava:guava:33.4.8-jre]
-direct=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-file=guava-33.4.8-jre.jar sha256=f3d7f57f67fd622f4d468dfdd692b3a5e3909246c28017ac3263405f0fe617ed pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
-file=guava-33.4.8-jre.module sha256=58a3357303069a21930e7b9fe9b864de8bfb8bd4607433dbe48263459620cffc pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
-file=guava-33.4.8-jre.pom sha256=04365d4b6ef22c8cf9349fe628069fc3e81a2c838351402ef4e95f9e757beebc pgp=BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE
 
 [com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava]
 transitive=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
@@ -67,6 +67,11 @@ transitive=runtimeClasspath,testRuntimeClasspath
 file=netty-resolver-4.2.7.Final.jar sha256=7e4d569867e6c08437fb21a220ea01c294b0e38f01149b683c895a1bcd928438 pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
 file=netty-resolver-4.2.7.Final.pom sha256=17abd98ef811cae0586d9e35c4c5146771972eb272f857a4d9e0c305ed21b398 pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
 
+[io.netty:netty-transport:4.2.7.Final]
+transitive=runtimeClasspath,testRuntimeClasspath
+file=netty-transport-4.2.7.Final.jar sha256=aadc6fb05c14fb789368ca3f854721549c72f6c0d81798bbccf9de1bb716892b pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
+file=netty-transport-4.2.7.Final.pom sha256=cd04e2633ab4f56044e9a15d515e99c81638899daf07d809761973a7c0cf9eaa pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
+
 [io.netty:netty-transport-classes-kqueue:4.2.7.Final]
 transitive=runtimeClasspath,testRuntimeClasspath
 file=netty-transport-classes-kqueue-4.2.7.Final.jar sha256=a3eb1c94ae1a6be9e1d1ec52c3f5c510a75b04b8ef1ea86b7e77b3f1287ae3cc pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
@@ -82,11 +87,6 @@ file=netty-transport-native-kqueue-4.2.7.Final.pom sha256=ff443304baff606804f76d
 transitive=runtimeClasspath,testRuntimeClasspath
 file=netty-transport-native-unix-common-4.2.7.Final.jar sha256=736703b3f6d127e182f5be888b6e15732b0c08d6634e00725352a6a9d19974b2 pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
 file=netty-transport-native-unix-common-4.2.7.Final.pom sha256=12785c9c4a07d2a143258616456aeac3a6e022aa17241798034e31f8b0ed1ea9 pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
-
-[io.netty:netty-transport:4.2.7.Final]
-transitive=runtimeClasspath,testRuntimeClasspath
-file=netty-transport-4.2.7.Final.jar sha256=aadc6fb05c14fb789368ca3f854721549c72f6c0d81798bbccf9de1bb716892b pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
-file=netty-transport-4.2.7.Final.pom sha256=cd04e2633ab4f56044e9a15d515e99c81638899daf07d809761973a7c0cf9eaa pgp=0D35D3F60078655126908E8AF3D1600878E85A3D
 
 [junit:junit:4.13.2]
 direct=testCompileClasspath,testRuntimeClasspath

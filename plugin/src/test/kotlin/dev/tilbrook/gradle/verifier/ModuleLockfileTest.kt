@@ -81,6 +81,19 @@ class ModuleLockfileTest {
   }
 
   @Test
+  fun `merged lockfile sorts by group then module with every version adjacent`() {
+    val ids = listOf(
+      "com.foo-bar:x:1.0", "com.foo:core-jvm:1.0", "com.foo:core:1.9", "org.a2:x:1", "com.foo:core:1.0", "org.a:x:1",
+    )
+    val components = ids.map { LockedComponent(ModuleCoordinates.parse(it), direct = setOf(ConfigurationUse("compileClasspath"))) }
+    val merged = Projections.mergedLockfile(listOf(lockfile(":app", *components.toTypedArray())))
+    assertEquals(
+      listOf("com.foo:core:1.0", "com.foo:core:1.9", "com.foo:core-jvm:1.0", "com.foo-bar:x:1.0", "org.a:x:1", "org.a2:x:1"),
+      merged.lines().filter { '=' in it && !it.startsWith("empty=") }.map { it.substringBefore('=') },
+    )
+  }
+
+  @Test
   fun `modules must agree on checksums`() {
     val other = component.copy(files = component.files.map { it.copy(sha256 = "cd".repeat(32)) })
     assertThrows(InvalidModuleLockfileException::class.java) {
