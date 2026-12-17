@@ -6,6 +6,11 @@ type=none
 hosts=linux-aarch64,linux-x86_64,macos-aarch64,macos-x86_64
 configurations=
 
+[androidx.annotation:annotation-jvm:1.7.0]
+tooling=(captured)
+repository=https://dl.google.com/dl/android/maven2
+file=annotation-jvm-1.7.0.module sha256=07ce60c377ab94e47c8c902589b9776030064fd1a7e4d5a01a38d700e35e5db4 pgp=8461EFA0E74ABAE010DE66994EB27DB2A3B88B8B
+
 [androidx.annotation:annotation-jvm:1.8.0]
 tooling=(captured)
 repository=https://dl.google.com/dl/android/maven2
