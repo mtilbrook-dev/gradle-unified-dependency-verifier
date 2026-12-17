@@ -1,6 +1,7 @@
 package dev.tilbrook.gradle.verifier.internal
 
 import dev.tilbrook.gradle.verifier.VerifierOptions
+import dev.tilbrook.gradle.verifier.model.RepositoryPins
 import org.gradle.api.GradleException
 import org.gradle.api.internal.DocumentationRegistry
 import org.gradle.api.internal.GradleInternal
@@ -32,10 +33,25 @@ import java.io.File
  */
 internal class GradleVerification(private val gradle: GradleInternal) {
 
-  /** Makes Gradle verify against `verification-metadata.xml` and the keyring found in [gradleDir]. */
-  fun enforce(gradleDir: File): Unit = guarded("enforce dependency verification") {
+  /**
+   * Makes Gradle verify against `verification-metadata.xml` and the keyring found in [gradleDir], and only look for
+   * pinned modules in their own repositories. Either can be null to leave Gradle's own verification, or every
+   * repository, as it is.
+   */
+  fun enforce(gradleDir: File?, pins: RepositoryPins?, registry: RepositoryRegistry, rootDir: File): Unit =
+    guarded("enforce dependency verification") {
+      val verifier = gradleDir?.let(::verifier)
+      if (pins == null) {
+        verifier?.let { install(it, it as? Stoppable) }
+      } else {
+        val inner = verifier ?: current()
+        install(RepositoryPinning(inner, verifier as? Stoppable, pins, registry, rootDir), verifier as? Stoppable)
+      }
+    }
+
+  private fun verifier(gradleDir: File): DependencyVerificationOverride {
     val services = gradle.services
-    val verifier = StartParameterResolutionOverride(gradle.startParameter, gradleDir).dependencyVerificationOverride(
+    return StartParameterResolutionOverride(gradle.startParameter, gradleDir).dependencyVerificationOverride(
       services.get(BuildOperationExecutor::class.java),
       services.get(ChecksumService::class.java),
       services.get(SignatureVerificationServiceFactory::class.java),
@@ -44,19 +60,25 @@ internal class GradleVerification(private val gradle: GradleInternal) {
       Factory { services.get(GradleProperties::class.java) },
       services.get(FileResourceListener::class.java),
     )
-    install(verifier)
   }
+
+  /** What Gradle verifies with now: its own verification, or none. */
+  private fun current(): DependencyVerificationOverride =
+    read(gradle.services.get(ExternalModuleComponentResolverFactory::class.java), DependencyVerificationOverride::class.java)
 
   /** Observes every file Gradle resolves instead of verifying it. */
-  fun record(keyringDir: File, keyServers: List<String>): ArtifactRecorder = guarded("record dependencies") {
-    ArtifactRecorder(
-      checksums = gradle.services.get(ChecksumService::class.java),
-      operations = gradle.services.get(BuildOperationExecutor::class.java),
-      signatures = SignatureReader(gradle.services, keyringDir, keyServers),
-    ).also(::install)
-  }
+  fun record(keyringDir: File, keyServers: List<String>, registry: RepositoryRegistry, rootDir: File): ArtifactRecorder =
+    guarded("record dependencies") {
+      ArtifactRecorder(
+        checksums = gradle.services.get(ChecksumService::class.java),
+        operations = gradle.services.get(BuildOperationExecutor::class.java),
+        signatures = SignatureReader(gradle.services, keyringDir, keyServers),
+        registry = registry,
+        rootDir = rootDir,
+      ).also { install(it, it) }
+    }
 
-  private fun install(override: DependencyVerificationOverride) {
+  private fun install(override: DependencyVerificationOverride, stoppable: Stoppable?) {
     val resolvers = gradle.services.get(ExternalModuleComponentResolverFactory::class.java)
     replace(resolvers, DependencyVerificationOverride::class.java, override)
     replace(gradle.services.get(ResolvedArtifactSetResolver::class.java), DependencyVerificationOverride::class.java, override)
@@ -65,16 +87,20 @@ internal class GradleVerification(private val gradle: GradleInternal) {
     val shared = gradle.services.get(ModuleRepositoryCacheProvider::class.java)
     val isolated = ModuleRepositoryCacheProvider(shared.persistentCaches, shared.inMemoryOnlyCaches)
     replace(resolvers, ModuleRepositoryCacheProvider::class.java, isolated)
-    if (override is Stoppable) {
+    if (stoppable != null) {
       gradle.services.get(ListenerManager::class.java).addListener(object : BuildModelLifecycleListener {
-        override fun beforeModelDiscarded(model: GradleInternal, buildFailed: Boolean) = override.stop()
+        override fun beforeModelDiscarded(model: GradleInternal, buildFailed: Boolean) = stoppable.stop()
       })
     }
   }
 
+  private fun field(owner: Any, type: Class<*>) =
+    owner.javaClass.declaredFields.single { it.type == type }.apply { isAccessible = true }
+
+  private fun <T : Any> read(owner: Any, type: Class<T>): T = type.cast(field(owner, type).get(owner))
+
   private fun <T : Any> replace(owner: Any, type: Class<T>, value: T) {
-    val field = owner.javaClass.declaredFields.single { it.type == type }
-    field.isAccessible = true
+    val field = field(owner, type)
     field.set(owner, value)
     check(field.get(owner) === value) { "${owner.javaClass.simpleName} kept its original ${type.simpleName}" }
   }
@@ -91,7 +117,8 @@ internal class GradleVerification(private val gradle: GradleInternal) {
 
   private fun unsupported(action: String, cause: Throwable) = GradleException(
     "Cannot $action on Gradle ${GradleVersion.current().version}: ${cause.message}. " +
-      "Set ${VerifierOptions.VERIFICATION}=false to build without dependency verification.",
+      "Set ${VerifierOptions.VERIFICATION}=false and ${VerifierOptions.REPOSITORIES}=false to build without dependency " +
+      "verification and repository pinning.",
     cause,
   )
 }

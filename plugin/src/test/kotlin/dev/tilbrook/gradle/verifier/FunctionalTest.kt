@@ -1,6 +1,7 @@
 package dev.tilbrook.gradle.verifier
 
 import dev.tilbrook.gradle.verifier.model.ModuleLockfile
+import dev.tilbrook.gradle.verifier.model.RepositoryKeys
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
@@ -73,14 +74,14 @@ class FunctionalTest(private val gradleVersion: String) {
     write(path, after)
   }
 
-  private fun settings(vararg modules: String, extra: String = "") {
+  private fun settings(vararg modules: String, extra: String = "", repositories: List<File> = listOf(repository.root)) {
     write(
       "settings.gradle.kts",
       """
       plugins { id("dev.tilbrook.unified-dependency-verifier") }
       $extra
       dependencyResolutionManagement {
-        repositories { maven(url = uri("${repository.root.toURI()}")) }
+        repositories { ${repositories.joinToString("; ") { "maven(url = uri(\"${it.toURI()}\"))" }} }
       }
       rootProject.name = "test"
       include(${modules.joinToString { "\"$it\"" }})
@@ -345,6 +346,21 @@ class FunctionalTest(private val gradleVersion: String) {
     run("useTool")
   }
 
+  @Test
+  fun `records the repository every component came from`() {
+    val other = TestRepository(temp.newFolder("other"))
+    other.key = key
+    other.module("o:elsewhere:1.0")
+    settings("app", repositories = listOf(repository.root, other.root))
+    write("app/build.gradle.kts", javaModule("""implementation("g:lib:1.0"); implementation("o:elsewhere:1.0")"""))
+    generate()
+    val lockfile = lockfile("app")
+    val main = RepositoryKeys.of(repository.root.toURI(), root)!!
+    assertEquals(setOf(main), lockfile.component("g:lib:1.0")!!.repositories)
+    assertEquals("parents too", setOf(main), lockfile.component("g:parent:1")!!.repositories)
+    assertEquals(setOf(RepositoryKeys.of(other.root.toURI(), root)), lockfile.component("o:elsewhere:1.0")!!.repositories)
+  }
+
   // endregion
 
   // region Enforcing
@@ -357,6 +373,49 @@ class FunctionalTest(private val gradleVersion: String) {
     assertTrue(result.output, "resolved: [lib-1.0.jar, transitive-1.0.jar]" in result.output)
     assertFalse("Gradle's own files must not appear", root.resolve("app/gradle.lockfile").exists())
     assertFalse(root.resolve("gradle/verification-metadata.xml").exists())
+  }
+
+  @Test
+  fun `a pinned component is not looked up in another repository, even one that serves the same files`() {
+    generate()
+    val mirror = temp.newFolder("mirror")
+    repository.root.copyRecursively(mirror, overwrite = true)
+    settings("app", repositories = listOf(mirror))
+    fail("resolve", expected = "Could not find g:lib:1.0")
+    // The mirror itself is fine.
+    run("resolve", "$prefix.repositories=false")
+  }
+
+  @Test
+  fun `a repository listed first cannot take over a pinned component`() {
+    generate()
+    val impostor = TestRepository(temp.newFolder("impostor"))
+    impostor.module("g:lib:1.0", listOf("g:transitive:1.0"), parent = "g:parent:1")
+    impostor.put(impostor.file("g", "lib", "1.0", ".jar"), impostor.jar("evil"))
+    settings("app", repositories = listOf(impostor.root, repository.root))
+    assertTrue(run("check", "resolve").output.contains("resolved: [lib-1.0.jar, transitive-1.0.jar]"))
+    fail("resolve", "$prefix.repositories=false", expected = "Dependency verification failed")
+  }
+
+  @Test
+  fun `buildscript classpaths are pinned to their repositories too`() {
+    fun buildscript(repository: File) = """
+      buildscript {
+        repositories { maven(url = uri("${repository.toURI()}")) }
+        dependencies { classpath("g:other:1.0") }
+      }
+    """.trimIndent() + "\n" + javaModule("""implementation("g:lib:1.0")""")
+    write("app/build.gradle.kts", buildscript(repository.root))
+    generate()
+    val other = lockfile("app").component("g:other:1.0")!!
+    assertEquals(setOf("buildscript"), other.tooling)
+    assertEquals(setOf(RepositoryKeys.of(repository.root.toURI(), root)), other.repositories)
+    run("check")
+
+    val mirror = temp.newFolder("mirror")
+    repository.root.copyRecursively(mirror, overwrite = true)
+    write("app/build.gradle.kts", buildscript(mirror))
+    fail("help", expected = "Could not find g:other:1.0")
   }
 
   @Test

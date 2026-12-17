@@ -8,11 +8,15 @@ import dev.tilbrook.gradle.verifier.model.LockedFile
 import dev.tilbrook.gradle.verifier.model.ModuleCoordinates
 import dev.tilbrook.gradle.verifier.model.ModuleLockfile
 import dev.tilbrook.gradle.verifier.model.Projections
+import dev.tilbrook.gradle.verifier.model.RepositoryKeys
+import dev.tilbrook.gradle.verifier.model.RepositoryPins
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.net.URI
 
 class ModuleLockfileTest {
   private val linux = Host.parse("linux-x86_64")
@@ -29,6 +33,7 @@ class ModuleLockfileTest {
     direct = setOf(ConfigurationUse("compileClasspath")),
     transitive = setOf(ConfigurationUse("runtimeClasspath", setOf(linux))),
     tooling = setOf("tool"),
+    repositories = setOf("https://repo.example/maven2", "https://odd.example/a,b c"),
     files = listOf(
       LockedFile("lib-1.0 odd%20name.jar", sha, setOf(key), setOf("0123456789ABCDEF"), setOf(key.reversed()), "linux-x86_64"),
     ),
@@ -48,8 +53,9 @@ class ModuleLockfileTest {
       assertTrue(old, old in valid)
       assertThrows(new, InvalidModuleLockfileException::class.java) { ModuleLockfile.parse(valid.replace(old, new), "test") }
     }
-    assertInvalid("format=1", "format=2")
-    assertInvalid("format=1\n", "")
+    assertInvalid("format=2", "format=3")
+    assertInvalid("format=2", "format=1")
+    assertInvalid("format=2\n", "")
     assertInvalid("module=:app\n", "")
     assertInvalid("direct=", "dierct=")
     assertInvalid("[g:lib:1.0]", "[g:lib]")
@@ -60,7 +66,48 @@ class ModuleLockfileTest {
     assertInvalid("direct=compileClasspath", "direct=undeclaredClasspath")
     assertInvalid("@linux-x86_64", "@beos-ppc")
     assertInvalid("[g:lib:1.0]", "[g:lib:1.0]\n[g:lib:1.0]")
-    assertInvalid("format=1", "<<<<<<< HEAD")
+    assertInvalid("format=2", "<<<<<<< HEAD")
+  }
+
+  @Test
+  fun `reads lockfiles of format 1, whose components are not pinned`() {
+    val old = lockfile(":app", component.copy(repositories = emptySet())).render().replace("format=2", "format=1")
+    assertEquals(lockfile(":app", component.copy(repositories = emptySet())), ModuleLockfile.parse(old, "test"))
+  }
+
+  @Test
+  fun `components may only come from the repositories they are pinned to`() {
+    fun component(version: String, vararg repositories: String) =
+      LockedComponent(ModuleCoordinates("g", "lib", version), repositories = repositories.toSet())
+    val pins = RepositoryPins.of(
+      listOf(
+        lockfile(":a", component("1.0", "https://a"), component("2.0", "https://b"), component("3.0")),
+        lockfile(":b", component("1.0", "https://c"), LockedComponent(ModuleCoordinates("g", "other", "1.0"), repositories = setOf("https://a"))),
+      ),
+    )
+    assertTrue(pins.allows("g", "lib", "1.0", "https://a"))
+    assertTrue("modules are joined", pins.allows("g", "lib", "1.0", "https://c"))
+    assertFalse(pins.allows("g", "lib", "1.0", "https://b"))
+    assertFalse("a repository without a URL serves nothing pinned", pins.allows("g", "lib", "1.0", null))
+    assertTrue("not pinned", pins.allows("g", "lib", "3.0", "https://elsewhere"))
+    assertTrue("a module with an unpinned version is not pinned", pins.allows("g", "lib", "4.0", "https://elsewhere"))
+    assertTrue(pins.allows("g", "other", null, "https://a"))
+    assertFalse("version listings", pins.allows("g", "other", null, "https://b"))
+    assertFalse("versions nobody locked", pins.allows("g", "other", "2.0", "https://b"))
+    assertTrue("modules nobody locked", pins.allows("g", "new", "1.0", "https://b"))
+    assertTrue(RepositoryPins.of(listOf(lockfile(":a", component("1.0")))).isEmpty)
+  }
+
+  @Test
+  fun `repositories are named the same way on every machine`() {
+    val root = File("/work/build")
+    val home = File("/home/me")
+    assertEquals("https://repo.example/maven2", RepositoryKeys.of(URI("https://repo.example/maven2/"), root, home))
+    assertEquals("file:libs/repo", RepositoryKeys.of(File("/work/build/libs/repo").toURI(), root, home))
+    assertEquals("file:.", RepositoryKeys.of(File("/work/build").toURI(), root, home))
+    assertEquals("file:~/.m2/repository", RepositoryKeys.of(File("/home/me/.m2/repository").toURI(), root, home))
+    assertEquals("file:/opt/repo", RepositoryKeys.of(File("/opt/repo").toURI(), root, home))
+    assertEquals(null, RepositoryKeys.of(null, root, home))
   }
 
   @Test

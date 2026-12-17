@@ -3,6 +3,7 @@ package dev.tilbrook.gradle.verifier
 import dev.tilbrook.gradle.verifier.internal.ArtifactRecorder
 import dev.tilbrook.gradle.verifier.internal.GradleVerification
 import dev.tilbrook.gradle.verifier.internal.Keyring
+import dev.tilbrook.gradle.verifier.internal.RepositoryRegistry
 import dev.tilbrook.gradle.verifier.model.InvalidModuleLockfileException
 import dev.tilbrook.gradle.verifier.model.LockedComponent
 import dev.tilbrook.gradle.verifier.model.LockedFile
@@ -55,6 +56,13 @@ internal class GeneratorSession(
         recorder.unknownKeys.size, recorder.unknownKeys.joinToString("\n  "),
       )
     }
+    if (recorder.unknownRepositories.isNotEmpty()) {
+      LOGGER.warn(
+        "Some files came from repositories that are not declared in settings, in a project or in a buildscript block. " +
+          "They are not pinned to a repository:\n  {}",
+        recorder.unknownRepositories.joinToString("\n  "),
+      )
+    }
     if (recorder.failedFiles.isNotEmpty()) {
       LOGGER.warn(
         "The PGP signature of these files is WRONG, review them before committing (pgp-failed):\n  {}",
@@ -81,17 +89,21 @@ internal class GeneratorSession(
     val captured = recorder.lock(recorder.keys() - known)
 
     val files = sortedMapOf<ModuleCoordinates, MutableMap<String, LockedFile>>()
+    val repositories = sortedMapOf<ModuleCoordinates, MutableSet<String>>()
     val seenNow = captured.keys.groupBy({ it.component.group to it.component.name }, { it.component.version })
     previouslyCaptured.forEach { component ->
       val versions = seenNow[component.id.group to component.id.name]
       // Forget versions that were replaced, keep the ones this invocation had no reason to resolve.
       if (versions == null || component.id.version in versions) {
-        component.files
-          .filter { ArtifactRecorder.FileKey(component.id, it.name) !in known }
-          .forEach { files.getOrPut(component.id, ::sortedMapOf)[it.name] = it }
+        val kept = component.files.filter { ArtifactRecorder.FileKey(component.id, it.name) !in known }
+        kept.forEach { files.getOrPut(component.id, ::sortedMapOf)[it.name] = it }
+        if (kept.isNotEmpty()) repositories.getOrPut(component.id, ::sortedSetOf) += component.repositories
       }
     }
-    captured.forEach { (key, file) -> files.getOrPut(key.component, ::sortedMapOf)[key.name] = file }
+    captured.forEach { (key, file) ->
+      files.getOrPut(key.component, ::sortedMapOf)[key.name] = file
+      repositories.getOrPut(key.component, ::sortedSetOf) += recorder.repositoriesOf(key.component)
+    }
 
     val own = root.components.map { if (rootGenerated) it else it.withoutCaptured() }.filter { it.files.isNotEmpty() || it.locked.isNotEmpty() }
     val merged = own.associateByTo(sortedMapOf()) { it.id }
@@ -99,6 +111,7 @@ internal class GeneratorSession(
       val existing = merged[id] ?: LockedComponent(id)
       merged[id] = existing.copy(
         tooling = existing.tooling + ModuleLockfile.CAPTURED,
+        repositories = existing.repositories + repositories[id].orEmpty(),
         files = (existing.files.associateBy { it.name } + extra).values.toList(),
       )
     }
@@ -155,6 +168,8 @@ internal class GeneratorSession(
       val recorder = verification.record(
         keyringDir,
         options.keyServers.takeUnless { settings.startParameter.isOffline }.orEmpty(),
+        RepositoryRegistry.of(gradle),
+        layout.rootDir,
       )
       session = GeneratorSession(layout, recorder, options, modules)
       sessionOf(gradle).session = session

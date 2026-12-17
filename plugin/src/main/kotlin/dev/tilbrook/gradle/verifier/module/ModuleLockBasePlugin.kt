@@ -3,6 +3,7 @@ package dev.tilbrook.gradle.verifier.module
 import dev.tilbrook.gradle.verifier.GeneratorSession
 import dev.tilbrook.gradle.verifier.ModuleSetup
 import dev.tilbrook.gradle.verifier.VerifierOptions
+import dev.tilbrook.gradle.verifier.internal.RepositoryRegistry
 import dev.tilbrook.gradle.verifier.model.ModuleLockfile
 import dev.tilbrook.gradle.verifier.parseModuleLockfile
 import dev.tilbrook.gradle.verifier.task.ConfigureModuleLockValidation
@@ -55,6 +56,11 @@ class ModuleLockBasePlugin : Plugin<Project> {
     }
     if (setup.options.enforcing && setup.options.locking) {
       project.dependencyLocking.lockFile.set(setup.layout.gradleLockfile(project.path))
+    }
+    if (setup.options.watchesRepositories) {
+      val registry = RepositoryRegistry.of(project.gradle)
+      registry.watch(project.repositories)
+      registry.watch(project.buildscript.repositories)
     }
     registerGenerate()
     registerValidate()

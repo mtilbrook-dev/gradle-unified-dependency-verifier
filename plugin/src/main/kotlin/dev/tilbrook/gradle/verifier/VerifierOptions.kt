@@ -10,6 +10,8 @@ import java.io.Serializable
 data class VerifierOptions(
   val locking: Boolean,
   val verification: Boolean,
+  /** Whether locked components are only looked up in the repositories that served them. */
+  val repositories: Boolean,
   /** Whether a build without any module lockfile fails instead of enforcing nothing. */
   val requireLockfiles: Boolean,
   val signatures: Boolean,
@@ -20,10 +22,13 @@ data class VerifierOptions(
   val generating: Boolean,
 ) : Serializable {
 
-  val enforcing: Boolean get() = !generating && (locking || verification)
+  val enforcing: Boolean get() = !generating && (locking || verification || repositories)
+
+  /** Whether repositories have to be known by URL, to record where components come from or to pin them there. */
+  val watchesRepositories: Boolean get() = generating || (enforcing && repositories)
 
   /** The options of a build that has no module lockfile yet and does not require one. */
-  fun dormant(): VerifierOptions = copy(locking = false, verification = false)
+  fun dormant(): VerifierOptions = copy(locking = false, verification = false, repositories = false)
 
   fun isIgnored(configuration: String): Boolean =
     ignoredConfigurations != null && Regex(ignoredConfigurations).matches(configuration)
@@ -33,6 +38,7 @@ data class VerifierOptions(
     const val ENABLED = "$PREFIX.enabled"
     const val LOCKING = "$PREFIX.locking"
     const val VERIFICATION = "$PREFIX.verification"
+    const val REPOSITORIES = "$PREFIX.repositories"
     const val REQUIRE_LOCKFILES = "$PREFIX.requireLockfiles"
     const val SIGNATURES = "$PREFIX.signatures"
     const val WINDOWS = "$PREFIX.windows"
@@ -65,6 +71,7 @@ data class VerifierOptions(
       return VerifierOptions(
         locking = enabled && flag(LOCKING, true),
         verification = enabled && flag(VERIFICATION, true),
+        repositories = enabled && flag(REPOSITORIES, true),
         requireLockfiles = flag(REQUIRE_LOCKFILES, isCi(providers.environmentVariable("CI").orNull)),
         signatures = flag(SIGNATURES, true),
         ignoredConfigurations = providers.gradleProperty(IGNORED_CONFIGURATIONS).orNull,
