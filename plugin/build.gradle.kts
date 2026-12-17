@@ -9,7 +9,7 @@ plugins {
 
 group = "dev.tilbrook"
 // Set by the Release workflow. Plain builds are snapshots, which the Plugin Portal rejects, so they cannot be published.
-version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-SNAPSHOT")
+version = providers.gradleProperty("releaseVersion").getOrElse("0.2.0-SNAPSHOT")
 
 dependencies {
   testImplementation(libs.junit)
