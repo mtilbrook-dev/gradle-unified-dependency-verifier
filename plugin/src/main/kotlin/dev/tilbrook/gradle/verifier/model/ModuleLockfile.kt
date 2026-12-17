@@ -60,6 +60,11 @@ data class LockedComponent(
   val transitive: Set<ConfigurationUse> = emptySet(),
   /** Other configurations, whose files are verified but whose versions are not locked. */
   val tooling: Set<String> = emptySet(),
+  /**
+   * The repositories that served the component, by [RepositoryKeys]. It is only looked up in these. Empty when
+   * nothing was recorded, in a lockfile of format 1 or for a repository without a URL, and then it is not pinned.
+   */
+  val repositories: Set<String> = emptySet(),
   val files: List<LockedFile> = emptyList(),
 ) {
   val locked: Set<ConfigurationUse> get() = direct + transitive
@@ -96,8 +101,11 @@ data class ModuleLockfile(
       if (component.direct.isNotEmpty()) appendLine("direct=${component.direct.sorted().joinToString(",")}")
       if (component.transitive.isNotEmpty()) appendLine("transitive=${component.transitive.sorted().joinToString(",")}")
       if (component.tooling.isNotEmpty()) appendLine("tooling=${component.tooling.sorted().joinToString(",")}")
+      if (component.repositories.isNotEmpty()) {
+        appendLine("repository=${component.repositories.sorted().joinToString(",") { it.escape() }}")
+      }
       component.files.sortedBy { it.name }.forEach { file ->
-        append("file=").append(file.name.replace("%", "%25").replace(" ", "%20"))
+        append("file=").append(file.name.escape())
         append(" sha256=").append(file.sha256)
         fun keys(label: String, keys: Set<String>) {
           if (keys.isNotEmpty()) append(" $label=").append(keys.sorted().joinToString(","))
@@ -113,7 +121,11 @@ data class ModuleLockfile(
 
   companion object {
     const val FILE_NAME = "module.lockfile"
-    const val FORMAT = 1
+    /** Written by this plugin. Format 2 added `repository`. */
+    const val FORMAT = 2
+
+    /** Read by this plugin. Components of format 1 are not pinned to a repository. */
+    private val READABLE_FORMATS = setOf("1", FORMAT.toString())
 
     /** Pseudo configurations for files Gradle reads that belong to no configuration of the module. */
     const val METADATA = "(metadata)"
@@ -155,6 +167,7 @@ data class ModuleLockfile(
               "direct" -> component.copy(direct = value.list().map(ConfigurationUse::parse).toSet())
               "transitive" -> component.copy(transitive = value.list().map(ConfigurationUse::parse).toSet())
               "tooling" -> component.copy(tooling = value.list().toSet())
+              "repository" -> component.copy(repositories = value.list().map { it.unescape() }.toSet())
               "file" -> component.copy(files = component.files + parseFile(value))
               else -> throw IllegalArgumentException("unknown key '$key'")
             }
@@ -166,11 +179,14 @@ data class ModuleLockfile(
       try {
         close()
         val format = header["format"]
-        require(format == FORMAT.toString()) { "unsupported format '$format', this plugin reads format $FORMAT" }
+        require(format in READABLE_FORMATS) {
+          "unsupported format '$format', this plugin reads formats ${READABLE_FORMATS.sorted().joinToString(" and ")}"
+        }
         fun required(key: String) = requireNotNull(header[key]) { "missing '$key'" }
         val configurations = required("configurations").list().toSet()
         components.values.forEach { component ->
           require(component.files.distinctBy { it.name }.size == component.files.size) { "duplicate file in ${component.id}" }
+          require(format != "1" || component.repositories.isEmpty()) { "${component.id} has a repository, which format 1 does not" }
           component.locked.forEach {
             require(it.name in configurations) { "${component.id} uses undeclared configuration '${it.name}'" }
           }
@@ -191,6 +207,11 @@ data class ModuleLockfile(
 
     private fun String.list(): List<String> = split(',').filter { it.isNotEmpty() }
 
+    /** Values are separated by spaces and commas, which file names and URLs can contain. */
+    private fun String.escape(): String = replace("%", "%25").replace(" ", "%20").replace(",", "%2C")
+
+    private fun String.unescape(): String = replace("%2C", ",").replace("%20", " ").replace("%25", "%")
+
     private fun parseFile(value: String): LockedFile {
       val tokens = value.split(' ').filter { it.isNotEmpty() }
       require(tokens.isNotEmpty()) { "file name is empty" }
@@ -206,7 +227,7 @@ data class ModuleLockfile(
         require(KEY_ID.matches(it)) { "${tokens[0]} has a malformed $label key '$it'" }
       }
       return LockedFile(
-        name = tokens[0].replace("%20", " ").replace("%25", "%"),
+        name = tokens[0].unescape(),
         sha256 = sha256,
         pgp = keys("pgp"),
         unknownPgp = keys("pgp-unknown"),

@@ -31,6 +31,8 @@ internal class ArtifactRecorder(
   private val checksums: ChecksumService,
   private val operations: BuildOperationExecutor,
   private val signatures: SignatureReader,
+  private val registry: RepositoryRegistry,
+  private val rootDir: File,
 ) : DependencyVerificationOverride, ArtifactVerificationOperation, Stoppable {
 
   data class FileKey(val component: ModuleCoordinates, val name: String)
@@ -40,6 +42,9 @@ internal class ArtifactRecorder(
   private val recorded = ConcurrentHashMap<FileKey, Recorded>()
   private val locked = ConcurrentHashMap<FileKey, LockedFile>()
   private val fetchers = ConcurrentHashMap<FileKey, SiblingFetcher>()
+  private val repositoryIds = ConcurrentHashMap<ModuleCoordinates, MutableSet<String>>()
+  private val repositoryNames = ConcurrentHashMap<String, String>()
+  private val unknown: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
   override fun overrideDependencyVerification(
     original: ModuleComponentRepository<ExternalModuleComponentGraphResolveState>,
@@ -57,8 +62,26 @@ internal class ArtifactRecorder(
     repositoryId: String,
   ) {
     val metadata = kind == ArtifactVerificationOperation.ArtifactKind.METADATA
-    recorded.putIfAbsent(keyOf(artifact), Recorded(metadata, mainFile, signatureFile))
+    val key = keyOf(artifact)
+    recorded.putIfAbsent(key, Recorded(metadata, mainFile, signatureFile))
+    repositoryIds.computeIfAbsent(key.component) { ConcurrentHashMap.newKeySet() } += repositoryId
+    repositoryNames.putIfAbsent(repositoryId, repositoryName)
   }
+
+  /**
+   * The repositories that served [component] anywhere in this build. Which ones that are depends on what else the
+   * build resolved, so modules take theirs from their own resolution results, and only captured files use this.
+   */
+  fun repositoriesOf(component: ModuleCoordinates): Set<String> =
+    repositoryIds[component].orEmpty().let(::repositoryKeys)
+
+  /** Turns Gradle's repository ids into keys of the lockfile. Repositories without a URL are left out. */
+  private fun repositoryKeys(ids: Collection<String>): Set<String> = ids.mapNotNullTo(sortedSetOf()) { id ->
+    registry.keyOf(id, rootDir).also { if (it == null && !registry.knows(id)) unknown += repositoryNames[id] ?: id }
+  }
+
+  /** Names of repositories that served something but were not declared in a repository handler the plugin watches. */
+  val unknownRepositories: Set<String> get() = unknown.toSortedSet()
 
   fun keys(): Set<FileKey> = recorded.keys.toSet()
 
