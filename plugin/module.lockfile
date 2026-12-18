@@ -3,7 +3,7 @@
 format=2
 module=:unified-dependency-verifier
 type=kotlin-jvm
-hosts=linux-aarch64,linux-x86_64,macos-aarch64,macos-x86_64
+hosts=linux-aarch64,linux-x86_64,macos-aarch64,macos-x86_64,windows-aarch64,windows-x86_64
 configurations=annotationProcessor,compileClasspath,runtimeClasspath,testAnnotationProcessor,testCompileClasspath,testRuntimeClasspath
 
 [com.google.code.gson:gson:2.11.0]

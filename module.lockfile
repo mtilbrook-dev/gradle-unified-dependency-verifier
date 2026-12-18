@@ -3,5 +3,5 @@
 format=2
 module=:
 type=none
-hosts=linux-aarch64,linux-x86_64,macos-aarch64,macos-x86_64
+hosts=linux-aarch64,linux-x86_64,macos-aarch64,macos-x86_64,windows-aarch64,windows-x86_64
 configurations=
