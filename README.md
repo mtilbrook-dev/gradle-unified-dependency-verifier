@@ -187,8 +187,19 @@ cache is supported. With isolated projects, only enforcement of Java modules has
 ./gradlew build
 ```
 
+The build applies the plugin to itself: `gradle/bootstrap` compiles it from the sources in `plugin/`, and its
+`module.lockfile`s lock and verify the build's own dependencies. After changing a dependency, run
+
+```bash
+./gradlew generateModuleLockfile build
+```
+
+and commit the changed lockfiles and `gradle/module-lock.keys`. `gradle/bootstrap` itself resolves before the plugin
+exists, so its dependencies (the Kotlin DSL plugin) are not verified.
+
 `sample/` is a build with one module of each type that uses the plugin from source.
 
 [CI](.github/workflows/ci.yml) runs the tests on Linux and macOS, x86_64 and aarch64, and on Windows. It also builds the
-sample with its lockfiles enforced, then generates them again without a key server and fails if anything changed.
+plugin and the sample with their lockfiles enforced, then generates them again without a key server and fails if
+anything changed.
 Windows and macOS x86_64 have never been tested, so their failures are reported without failing the run.
